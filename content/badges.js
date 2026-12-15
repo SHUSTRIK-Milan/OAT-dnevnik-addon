@@ -221,7 +221,10 @@
         badge.style.border = `1px solid ${colors.border}`;
         badge.style.color = colors.color;
         badge.textContent = `${percent}%`;
-        badge.title = `Кол-во Н: ${nCount}`;
+        const maxNFor50 = Math.floor(totalCounted * 0.5);
+        const needFix = Math.max(0, nCount - maxNFor50);
+        badge.title = `Кол-во Н: ${nCount}` +
+          (needFix > 0 ? `\nНужно исправить Н: ${needFix}` : '');
 
         const oldSkull = personCell.querySelector('.__oat_expelled_skull');
         if(oldSkull) oldSkull.remove();

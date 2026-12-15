@@ -274,6 +274,10 @@
         line-height: 1.4;
         white-space: nowrap;
       }
+      tr[data-test-id^="lesson_planning_row_"].__oat_cancelled_row,
+      tr[data-test-id^="lesson_planning_row_"].__oat_cancelled_row > td {
+        background: rgba(220, 38, 38, 0.08) !important;
+      }
     `;
     (document.head || document.documentElement).appendChild(style);
   }
@@ -564,6 +568,15 @@
   }
 
   // ---------- Рендер ----------
+  function renderCancelledRows() {
+    const rows = document.querySelectorAll('tr[data-test-id^="lesson_planning_row_"]');
+    for(const row of rows) {
+      const txt = (row.textContent || '').toLowerCase();
+      const cancelled = /отмен[её]н/.test(txt);
+      row.classList.toggle('__oat_cancelled_row', cancelled);
+    }
+  }
+
   function renderHoursBlock() {
     applyHeaderMargin();
 
@@ -643,6 +656,7 @@
       clearTimeout(timer);
       timer = setTimeout(() => {
         try {renderHoursBlock();} catch(e) {console.error('[OAT hours]', e);}
+        try {renderCancelledRows();} catch(e) {console.error('[OAT cancelled]', e);}
       }, 250);
     };
     window.__oatHoursBlockRebuild = schedule;
@@ -664,6 +678,8 @@
       const st = document.getElementById('__oat_hours_style');
       if(st) st.remove();
       window.__oatHoursBlockRebuild = null;
+      document.querySelectorAll('.__oat_cancelled_row')
+        .forEach(r => r.classList.remove('__oat_cancelled_row'));
     };
 
     schedule();
