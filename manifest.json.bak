@@ -1,11 +1,11 @@
 {
   "manifest_version": 3,
-  "name": "OAT: Список студентов",
+  "name": "OAT",
   "version": "1.0.0",
-  "description": "Собирает значения атрибута title у всех элементов с классом _BhZm на активной странице.",
+  "description": "Помогает в работе с дневник.ру",
   "permissions": ["activeTab", "scripting", "clipboardWrite"],
   "action": {
-    "default_title": "OAT: Список студентов",
+    "default_title": "OAT",
     "default_popup": "popup.html"
   },
   "icons": {
