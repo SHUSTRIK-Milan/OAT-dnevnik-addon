@@ -44,6 +44,27 @@
     return result;
   }
 
+  function getColumnDatesAndIds(thead) {
+    const trs = thead.querySelectorAll('tr');
+    if(trs.length < 2) return [];
+    const result = [];
+    for(const th of trs[0].querySelectorAll('th')) {
+      const kq = th.querySelector('.kQNgd');
+      const text = kq ? kq.textContent : th.textContent;
+      const date = normDate(text);
+      if(!date) continue;
+
+      const linkEl = (kq || th).querySelector('[data-test-id^="lesson_date_"]');
+      let lessonId = null;
+      if(linkEl) {
+        const tid = linkEl.getAttribute('data-test-id') || '';
+        lessonId = tid.replace('lesson_date_', '');
+      }
+      result.push({date, lessonId});
+    }
+    return result;
+  }
+
   function getColumnTypes(thead) {
     const trs = thead.querySelectorAll('tr');
     if(trs.length < 2) return [];
@@ -54,7 +75,6 @@
       const typeEl = th.querySelector('.Q3dG6');
       let type = typeEl ? (typeEl.textContent || '').trim() : '';
       if(!type) {
-        // Фолбэк: если хэш-класс сломался, берём текст самого th.
         type = (th.textContent || '').replace(/\s+/g, ' ').trim();
       }
       result.push(type || null);
@@ -102,6 +122,62 @@
     return Number.isFinite(n) && n > 0 ? n : null;
   }
 
+  // ---------- Сопоставление колонок с уроками ----------
+  // Для каждой колонки находим lessonId:
+  //   1) colId из шапки — если у него есть часы, берём его;
+  //   2) иначе — первый неиспользованный id из планирования для этой даты с часами;
+  //   3) иначе — fallback: colId или первый неиспользованный (без часов).
+  // Возвращаем { date, lessonId, hasHours }[] (длины cols.length).
+  function resolveColumnLessons(cols, planRowsByDate) {
+    const used = new Set();
+    const result = [];
+
+    for(const col of cols) {
+      const {date, lessonId: colId} = col;
+      if(!date) {
+        result.push({date: null, lessonId: null, hasHours: false});
+        continue;
+      }
+      const queue = planRowsByDate.get(date) || [];
+
+      // 1) colId с часами
+      if(colId && !used.has(colId) && getLessonHours(colId) != null) {
+        used.add(colId);
+        result.push({date, lessonId: colId, hasHours: true});
+        continue;
+      }
+
+      // 2) из очереди — первый неиспользованный с часами
+      let foundId = null;
+      for(const cand of queue) {
+        if(used.has(cand)) continue;
+        if(getLessonHours(cand) != null) {
+          foundId = cand;
+          break;
+        }
+      }
+      if(foundId) {
+        used.add(foundId);
+        result.push({date, lessonId: foundId, hasHours: true});
+        continue;
+      }
+
+      // 3) fallback
+      let fallbackId = null;
+      if(colId && !used.has(colId)) {
+        fallbackId = colId;
+      } else {
+        for(const cand of queue) {
+          if(!used.has(cand)) {fallbackId = cand; break;}
+        }
+      }
+      if(fallbackId) used.add(fallbackId);
+      result.push({date, lessonId: fallbackId, hasHours: false});
+    }
+
+    return result;
+  }
+
   // ---------- Подсчёт часов ----------
   function computeHoursFromJournalTable() {
     const result = {total: 0, byType: {}, skippedTheme: 0, skippedNoHours: 0};
@@ -111,9 +187,9 @@
     const thead = journalTable.querySelector('thead');
     if(!thead) return result;
 
-    const dates = getColumnDates(thead);
+    const cols = getColumnDatesAndIds(thead);
     const types = getColumnTypes(thead);
-    const count = Math.min(dates.length, types.length);
+    const count = Math.min(cols.length, types.length);
     if(count === 0) return result;
 
     const fromKey = OAT.settings.rangeFrom ? dateKeyIso(OAT.settings.rangeFrom) : null;
@@ -121,9 +197,11 @@
     const hasRange = fromKey != null || toKey != null;
 
     const planRowsByDate = collectPlanRowsByDate();
+    const resolved = resolveColumnLessons(cols, planRowsByDate);
 
     for(let i = 0; i < count; i++) {
-      const date = dates[i];
+      const {date} = cols[i];
+      const {lessonId, hasHours} = resolved[i];
       const type = types[i];
       if(!date || !type) continue;
 
@@ -134,10 +212,10 @@
         if(toKey != null && dk > toKey) continue;
       }
 
-      const queue = planRowsByDate.get(date);
-      if(!queue || !queue.length) continue;
-
-      const lessonId = queue.shift();
+      if(!hasHours || !lessonId) {
+        result.skippedNoHours += 1;
+        continue;
+      }
 
       const hours = getLessonHours(lessonId);
       if(hours == null) {
@@ -165,23 +243,21 @@
     const thead = journalTable.querySelector('thead');
     if(!thead) return null;
 
-    const dates = getColumnDates(thead);
+    const cols = getColumnDatesAndIds(thead);
     const types = getColumnTypes(thead);
-    const count = Math.min(dates.length, types.length);
+    const count = Math.min(cols.length, types.length);
     if(count === 0) return null;
 
     const planRowsByDate = collectPlanRowsByDate();
+    const resolved = resolveColumnLessons(cols, planRowsByDate);
     const counted = new Array(count).fill(false);
 
     for(let i = 0; i < count; i++) {
-      const date = dates[i];
+      const {date} = cols[i];
+      const {lessonId} = resolved[i];
       const type = types[i];
       if(!date || !type) continue;
-
-      const queue = planRowsByDate.get(date);
-      if(!queue || !queue.length) continue;
-
-      const lessonId = queue.shift();
+      if(!lessonId) continue;
       if(isThemeFilled(lessonId)) counted[i] = true;
     }
 
@@ -193,10 +269,12 @@
     dateKeyDM,
     dateKeyIso,
     getColumnDates,
+    getColumnDatesAndIds,
     getColumnTypes,
     collectPlanRowsByDate,
     isThemeFilled,
     getLessonHours,
+    resolveColumnLessons,
     computeHoursFromJournalTable,
     getCountedColumnsForMarks,
   };
