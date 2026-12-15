@@ -12,38 +12,38 @@
     const style = document.createElement('style');
     style.id = '__oat_badge_style';
     style.textContent = `
-    [data-test-id="journal-table"] td:has([data-test-id^="person_"]) {
-      min-width: 180px !important;
-    }
-    [data-test-id="journal-table"] [data-test-id^="person_"] {
-      min-width: 168px !important;
-      display: flex !important;
-      align-items: center !important;
-    }
-    [data-test-id="journal-table"] [data-test-id^="person_"] > a {
-      flex: 0 1 auto !important;
-      min-width: 0 !important;
-      margin-right: auto !important;
-    }
-    [data-test-id="journal-table"] [data-test-id^="person_"] > div[data-test-id^="send_message_for_person_"] {
-      margin-left: 0 !important;
-      flex: 0 0 auto !important;
-    }
-    [data-test-id="journal-table"] [data-test-id^="person_"] a.__oat_expelled_name {
-      background: rgba(0, 0, 0, 0.10) !important;
-      border-radius: 4px !important;
-      padding: 0 4px !important;
-    }
-    [data-test-id="journal-table"] [data-test-id^="person_"].__oat_expelled_person {
-      background: rgba(0, 0, 0, 0.06) !important;
-    }
-    [data-test-id="journal-table"] colgroup col:first-child {
-      width: 180px !important;
-    }
-    [data-test-id="journal-table"] thead th:first-child {
-      width: 180px !important;
-    }
-  `;
+      [data-test-id="journal-table"] td:has([data-test-id^="person_"]) {
+        min-width: 180px !important;
+      }
+      [data-test-id="journal-table"] [data-test-id^="person_"] {
+        min-width: 168px !important;
+        display: flex !important;
+        align-items: center !important;
+      }
+      [data-test-id="journal-table"] [data-test-id^="person_"] > a {
+        flex: 0 1 auto !important;
+        min-width: 0 !important;
+        margin-right: auto !important;
+      }
+      [data-test-id="journal-table"] [data-test-id^="person_"] > div[data-test-id^="send_message_for_person_"] {
+        margin-left: 0 !important;
+        flex: 0 0 auto !important;
+      }
+      [data-test-id="journal-table"] [data-test-id^="person_"] a.__oat_expelled_name {
+        background: rgba(0, 0, 0, 0.10) !important;
+        border-radius: 4px !important;
+        padding: 0 4px !important;
+      }
+      [data-test-id="journal-table"] [data-test-id^="person_"].__oat_expelled_person {
+        background: rgba(0, 0, 0, 0.06) !important;
+      }
+      [data-test-id="journal-table"] colgroup col:first-child {
+        width: 180px !important;
+      }
+      [data-test-id="journal-table"] thead th:first-child {
+        width: 180px !important;
+      }
+    `;
     (document.head || document.documentElement).appendChild(style);
   }
 
@@ -70,11 +70,12 @@
       const t = (gowl.textContent || '').trim().toLowerCase();
       if(t === 'н' || t === 'n') return true;
     } else {
-      // Fallback: класса нет — проверяем текст всей ячейки
       const t = (cell.textContent || '').trim().toLowerCase();
       if(t === 'н' || t === 'n') return true;
     }
-    return isGreyCell(cell);
+    // Серые клетки (ZLu3X / #e5eaf0) НЕ считаем прогулом:
+    // для полностью серого студента они идут как обычные (посещение).
+    return false;
   }
 
   function getBadgeColors(percent) {
@@ -133,27 +134,33 @@
 
       let nCount = 0;
       let hasGrey = false;
+      let hasNormal = false;
 
       for(let i = 0; i < markCells.length; i++) {
         const cell = markCells[i];
-        if(!hasGrey && isGreyCell(cell)) hasGrey = true;
+        const grey = isGreyCell(cell);
+        if(grey) hasGrey = true;
+        else hasNormal = true;
         if(i < counted.length && counted[i] && isAbsentCell(cell)) nCount++;
       }
+
+      // Отчисленный: есть серые клетки И хотя бы одна обычная
+      const isExpelled = hasGrey && hasNormal;
 
       const percent = Math.max(
         0,
         Math.min(100, Math.round(((totalCounted - nCount) / totalCounted) * 100))
       );
 
-      stateKey.push(`${studentId}:${nCount}:${percent}:${hasGrey ? 1 : 0}`);
-      badgesData.push({personCell, nCount, percent, hasGrey});
+      stateKey.push(`${studentId}:${nCount}:${percent}:${isExpelled ? 1 : 0}`);
+      badgesData.push({personCell, nCount, percent, isExpelled});
     }
 
     const key = stateKey.join('|');
     if(key === lastBadgesKey) return;
     lastBadgesKey = key;
 
-    for(const {personCell, nCount, percent, hasGrey} of badgesData) {
+    for(const {personCell, nCount, percent, isExpelled} of badgesData) {
       let badge = personCell.querySelector('.__oat_absence_badge');
       if(!badge) {
         badge = document.createElement('span');
@@ -193,7 +200,8 @@
         }
       }
 
-      if(hasGrey) {
+      if(isExpelled) {
+        // Отчисленный: 💀 в бейдже, серый фон person-элемента
         personCell.classList.add('__oat_expelled_person');
         badge.style.background = 'rgba(0,0,0,0.06)';
         badge.style.border = '1px solid rgba(0,0,0,0.25)';
@@ -206,6 +214,7 @@
         const linkEl = personCell.querySelector('a');
         if(linkEl) linkEl.classList.remove('__oat_expelled_name');
       } else {
+        // Обычный студент (или полностью серая строка): процент посещаемости
         personCell.classList.remove('__oat_expelled_person');
         const colors = getBadgeColors(percent);
         badge.style.background = colors.bg;
@@ -246,7 +255,7 @@
       document.querySelectorAll('.__oat_expelled_skull').forEach(s => s.remove());
       document.querySelectorAll('a.__oat_expelled_name')
         .forEach(a => a.classList.remove('__oat_expelled_name'));
-      document.querySelectorAll('div[data-test-id^="person_"].__oat_expelled_person')
+      document.querySelectorAll('[data-test-id^="person_"].__oat_expelled_person')
         .forEach(el => el.classList.remove('__oat_expelled_person'));
       const st = document.getElementById('__oat_badge_style');
       if(st) st.remove();
