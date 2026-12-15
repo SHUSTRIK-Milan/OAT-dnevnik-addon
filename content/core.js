@@ -1,6 +1,6 @@
 // content/core.js — namespace, настройки, storage-слушатель, утилиты, регистрация модулей
 (() => {
-  if (window.__oatCoreLoaded) return;
+  if(window.__oatCoreLoaded) return;
   window.__oatCoreLoaded = true;
 
   const OAT = {
@@ -12,6 +12,7 @@
       rangeFrom: '',
       rangeTo: '',
       favoriteGroups: [],
+      autoScrollFavorites: true,
     },
     modules: [],
     loaded: {},
@@ -30,6 +31,7 @@
           oatRangeFrom: '',
           oatRangeTo: '',
           oatFavoriteGroups: [],
+          oatAutoScrollFavorites: true,
         }, (res) => {
           OAT.settings.shortcuts = (res.oatShortcuts || [])
             .map(s => String(s || '').trim()).filter(Boolean);
@@ -40,6 +42,7 @@
           OAT.settings.rangeTo = res.oatRangeTo || '';
           OAT.settings.favoriteGroups = (res.oatFavoriteGroups || [])
             .map(s => String(s || '').trim()).filter(Boolean);
+          OAT.settings.autoScrollFavorites = res.oatAutoScrollFavorites !== false;
           resolve();
         });
       } catch {
@@ -59,57 +62,61 @@
 
   // ---------- Регистрация модулей ----------
   OAT.register = function register(id, module) {
-    if (OAT.loaded[id]) return;
+    if(OAT.loaded[id]) return;
     OAT.loaded[id] = true;
-    OAT.modules.push(Object.assign({ id }, module));
+    OAT.modules.push(Object.assign({id}, module));
   };
 
   // ---------- Слушатель storage ----------
   OAT.installStorageListener = function installStorageListener() {
     try {
       chrome.storage.onChanged.addListener((changes, area) => {
-        if (area !== 'local') return;
+        if(area !== 'local') return;
         let any = false;
 
-        if (changes.oatShortcuts) {
+        if(changes.oatShortcuts) {
           OAT.settings.shortcuts = (changes.oatShortcuts.newValue || [])
             .map(s => String(s || '').trim()).filter(Boolean);
           any = true;
         }
-        if (changes.oatThemeFormat) {
+        if(changes.oatThemeFormat) {
           OAT.settings.themeFormat = changes.oatThemeFormat.newValue || '[{тип}] {тема}';
           any = true;
         }
-        if (changes.oatThemeFormatEnabled) {
+        if(changes.oatThemeFormatEnabled) {
           OAT.settings.themeFormatEnabled = !!changes.oatThemeFormatEnabled.newValue;
           any = true;
         }
-        if (changes.oatThemeRequired) {
+        if(changes.oatThemeRequired) {
           OAT.settings.themeRequired = !!changes.oatThemeRequired.newValue;
           any = true;
         }
-        if (changes.oatRangeFrom) {
+        if(changes.oatRangeFrom) {
           OAT.settings.rangeFrom = changes.oatRangeFrom.newValue || '';
           const inp = document.querySelector('.__oat_range_from');
-          if (inp && inp.value !== OAT.settings.rangeFrom) inp.value = OAT.settings.rangeFrom;
+          if(inp && inp.value !== OAT.settings.rangeFrom) inp.value = OAT.settings.rangeFrom;
           any = true;
         }
-        if (changes.oatRangeTo) {
+        if(changes.oatRangeTo) {
           OAT.settings.rangeTo = changes.oatRangeTo.newValue || '';
           const inp = document.querySelector('.__oat_range_to');
-          if (inp && inp.value !== OAT.settings.rangeTo) inp.value = OAT.settings.rangeTo;
+          if(inp && inp.value !== OAT.settings.rangeTo) inp.value = OAT.settings.rangeTo;
           any = true;
         }
-        if (changes.oatFavoriteGroups) {
+        if(changes.oatFavoriteGroups) {
           OAT.settings.favoriteGroups = (changes.oatFavoriteGroups.newValue || [])
             .map(s => String(s || '').trim()).filter(Boolean);
           any = true;
         }
+        if(changes.oatAutoScrollFavorites) {
+          OAT.settings.autoScrollFavorites = !!changes.oatAutoScrollFavorites.newValue;
+          any = true;
+        }
 
-        if (!any) return;
-        for (const m of OAT.modules) {
-          try { m.onStorageChange?.(changes); }
-          catch (e) { console.error('[OAT storage]', m.id, e); }
+        if(!any) return;
+        for(const m of OAT.modules) {
+          try {m.onStorageChange?.(changes);}
+          catch(e) {console.error('[OAT storage]', m.id, e);}
         }
       });
     } catch {}
@@ -125,9 +132,9 @@
         const start = Date.now();
         const iv = setInterval(() => {
           let r;
-          try { r = fn(); } catch { r = null; }
-          if (r) { clearInterval(iv); resolve(r); }
-          else if (Date.now() - start > timeout) { clearInterval(iv); resolve(null); }
+          try {r = fn();} catch {r = null;}
+          if(r) {clearInterval(iv); resolve(r);}
+          else if(Date.now() - start > timeout) {clearInterval(iv); resolve(null);}
         }, 50);
       });
     },

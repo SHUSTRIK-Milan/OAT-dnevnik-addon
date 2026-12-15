@@ -3,14 +3,22 @@
   "name": "OAT",
   "version": "1.1.0",
   "description": "Помощник для дневник.ру",
-  "permissions": ["activeTab", "scripting", "clipboardWrite", "storage"],
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "clipboardWrite",
+    "storage"
+  ],
   "action": {
     "default_title": "OAT",
     "default_popup": "popup/popup.html"
   },
   "content_scripts": [
     {
-      "matches": ["https://dnevnik.ru/*", "https://*.dnevnik.ru/*"],
+      "matches": [
+        "https://dnevnik.ru/*",
+        "https://*.dnevnik.ru/*"
+      ],
       "js": [
         "content/core.js",
         "content/journal.js",
@@ -19,6 +27,8 @@
         "content/hours.js",
         "content/badges.js",
         "content/favorites.js",
+        "content/favorites.js",
+        "content/separator.js",
         "content/init.js"
       ],
       "run_at": "document_idle"

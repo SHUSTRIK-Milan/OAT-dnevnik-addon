@@ -34,6 +34,9 @@
         border-radius: 4px !important;
         padding: 0 4px !important;
       }
+      [data-test-id="journal-table"] div[data-test-id^="person_"].__oat_expelled_person {
+        background: rgba(0, 0, 0, 0.06) !important;
+      }
       [data-test-id="journal-table"] colgroup col:first-child {
         width: 180px !important;
       }
@@ -102,6 +105,8 @@
       document.querySelectorAll('.__oat_expelled_skull').forEach(s => s.remove());
       document.querySelectorAll('a.__oat_expelled_name')
         .forEach(a => a.classList.remove('__oat_expelled_name'));
+      document.querySelectorAll('div[data-test-id^="person_"].__oat_expelled_person')
+        .forEach(el => el.classList.remove('__oat_expelled_person'));
       lastBadgesKey = '';
       return;
     }
@@ -186,42 +191,34 @@
         }
       }
 
-      const colors = getBadgeColors(percent);
-      badge.style.background = colors.bg;
-      badge.style.border = `1px solid ${colors.border}`;
-      badge.style.color = colors.color;
-
-      badge.textContent = `${percent}%`;
-      badge.title = `Кол-во Н: ${nCount}`;
-
-      // 💀 и серый фон имени для отчисленных
-      const linkEl = personCell.querySelector('a._BhZm');
-      let skull = personCell.querySelector('.__oat_expelled_skull');
-
       if (hasGrey) {
-        if (linkEl) linkEl.classList.add('__oat_expelled_name');
+        // Отчисленный: 💀 в бейдже, серый фон person-элемента
+        personCell.classList.add('__oat_expelled_person');
+        badge.style.background = 'rgba(0,0,0,0.06)';
+        badge.style.border = '1px solid rgba(0,0,0,0.25)';
+        badge.style.color = '#333';
+        badge.textContent = '💀';
+        badge.title = 'Отчислен (есть серые клетки)';
 
-        if (!skull) {
-          skull = document.createElement('span');
-          skull.className = '__oat_expelled_skull';
-          skull.textContent = '💀';
-          skull.title = 'Есть серые клетки (студент отчислен)';
-          skull.style.cssText =
-            'display:inline-flex !important;' +
-            'align-items:center !important;' +
-            'flex:0 0 auto !important;' +
-            'margin-left:4px !important;' +
-            'font-size:13px !important;' +
-            'line-height:1 !important;' +
-            'vertical-align:middle !important;' +
-            'cursor:help !important;';
-
-          if (linkEl) linkEl.insertAdjacentElement('afterend', skull);
-          else personCell.appendChild(skull);
-        }
-      } else {
+        // Убираем ранее добавленные череп/фон имени, если остались
+        const oldSkull = personCell.querySelector('.__oat_expelled_skull');
+        if (oldSkull) oldSkull.remove();
+        const linkEl = personCell.querySelector('a._BhZm');
         if (linkEl) linkEl.classList.remove('__oat_expelled_name');
-        if (skull) skull.remove();
+      } else {
+        // Обычный студент: процент посещаемости
+        personCell.classList.remove('__oat_expelled_person');
+        const colors = getBadgeColors(percent);
+        badge.style.background = colors.bg;
+        badge.style.border = `1px solid ${colors.border}`;
+        badge.style.color = colors.color;
+        badge.textContent = `${percent}%`;
+        badge.title = `Кол-во Н: ${nCount}`;
+
+        const oldSkull = personCell.querySelector('.__oat_expelled_skull');
+        if (oldSkull) oldSkull.remove();
+        const linkEl = personCell.querySelector('a._BhZm');
+        if (linkEl) linkEl.classList.remove('__oat_expelled_name');
       }
     }
   }
@@ -250,6 +247,8 @@
       document.querySelectorAll('.__oat_expelled_skull').forEach(s => s.remove());
       document.querySelectorAll('a.__oat_expelled_name')
         .forEach(a => a.classList.remove('__oat_expelled_name'));
+      document.querySelectorAll('div[data-test-id^="person_"].__oat_expelled_person')
+        .forEach(el => el.classList.remove('__oat_expelled_person'));
       const st = document.getElementById('__oat_badge_style');
       if (st) st.remove();
       lastBadgesKey = '';

@@ -4,6 +4,7 @@ export const DEFAULT_THEME_FORMAT = '[{тип}] {тема}';
 export const DEFAULT_THEME_FORMAT_ENABLED = true;
 export const DEFAULT_THEME_REQUIRED = true;
 export const DEFAULT_FAVORITE_GROUPS = [];
+export const DEFAULT_AUTO_SCROLL_FAVORITES = true;
 
 export const CONTENT_FILES = [
   'content/core.js',
@@ -13,5 +14,7 @@ export const CONTENT_FILES = [
   'content/hours.js',
   'content/badges.js',
   'content/favorites.js',
+  'content/favorites.js',
+  'content/separator.js',
   'content/init.js',
 ];

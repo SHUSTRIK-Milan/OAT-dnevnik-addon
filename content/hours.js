@@ -1,7 +1,7 @@
 // content/hours.js — блок часов + диапазон дат
 (() => {
   const OAT = window.__oat;
-  if (!OAT || OAT.loaded['hours']) return;
+  if(!OAT || OAT.loaded['hours']) return;
 
   const HOURS_BLOCK_CLASS = '__oat_hours_block';
   let lastHoursKey = '';
@@ -74,9 +74,26 @@
     return ctrl;
   }
 
+  function injectHoursStyles() {
+    if(document.getElementById('__oat_hours_style')) return;
+    const style = document.createElement('style');
+    style.id = '__oat_hours_style';
+    style.textContent = `
+    .UZsOm ~ .rVtWe,
+    .UZsOm ~ .rVtWe .t4aup {
+      display: none !important;
+    }
+  `;
+    (document.head || document.documentElement).appendChild(style);
+  }
+
   function applyHeaderMargin() {
-    const marginHeader = document.querySelector('.UZsOm');
-    if (marginHeader) marginHeader.style.marginBottom = '-15px';
+    const el = document.querySelector('.UZsOm');
+    if(!el) return;
+    // убираем старый костыль с отрицательным отступом
+    if(el.style.marginBottom === '-15px') el.style.marginBottom = '';
+    if(el.style.position === 'relative') el.style.position = '';
+    if(el.style.zIndex === '20') el.style.zIndex = '';
   }
 
   // ---------- Рендер блока часов ----------
@@ -84,14 +101,14 @@
     applyHeaderMargin();
 
     const header = document.querySelector('[data-test-id="journal-header"]');
-    if (!header) return;
+    if(!header) return;
 
     const anchor =
       header.querySelector('.Ntgtz') ||
       header.querySelector('[data-test-id="new-post-for"]')?.parentElement;
-    if (!anchor) return;
+    if(!anchor) return;
 
-    const { total, byType, skippedTheme, skippedNoHours } =
+    const {total, byType, skippedTheme, skippedNoHours} =
       OAT.journal.computeHoursFromJournalTable();
 
     const key = JSON.stringify({
@@ -100,7 +117,7 @@
     });
 
     let block = anchor.querySelector(':scope > .' + HOURS_BLOCK_CLASS);
-    if (!block) {
+    if(!block) {
       block = document.createElement('div');
       block.className = HOURS_BLOCK_CLASS;
       block.style.cssText =
@@ -110,17 +127,17 @@
       lastHoursKey = '';
     }
 
-    if (key === lastHoursKey) return;
+    if(key === lastHoursKey) return;
     lastHoursKey = key;
 
     let rangeCtrl = block.querySelector(':scope > .__oat_range_ctrl');
-    if (!rangeCtrl) {
+    if(!rangeCtrl) {
       rangeCtrl = buildRangeControls();
       block.appendChild(rangeCtrl);
     }
 
     let inner = block.querySelector(':scope > .__oat_hours_inner');
-    if (!inner) {
+    if(!inner) {
       inner = document.createElement('div');
       inner.className = '__oat_hours_inner';
       inner.style.cssText =
@@ -136,40 +153,43 @@
     const lines = [`Всего часов: ${total}`];
     const entries = Object.entries(byType)
       .sort((a, b) => a[0].localeCompare(b[0], 'ru'));
-    for (const [type, hours] of entries) {
+    for(const [type, hours] of entries) {
       lines.push(`${type}: ${hours}`);
     }
-    if (skippedTheme > 0) {
+    if(skippedTheme > 0) {
       lines.push(`Не учтено (без темы): ${skippedTheme}`);
     }
-    if (skippedNoHours > 0) {
+    if(skippedNoHours > 0) {
       lines.push(`Не учтено (нет часов): ${skippedNoHours} зан.`);
     }
 
     lines.forEach((line, i) => {
-      if (i > 0) inner.appendChild(document.createElement('br'));
+      if(i > 0) inner.appendChild(document.createElement('br'));
       inner.appendChild(document.createTextNode(line));
     });
   }
 
   // ---------- Установка / удаление ----------
   function installHoursBlock() {
-    if (window.__oatHoursBlockInstalled) return;
+    if(window.__oatHoursBlockInstalled) return;
     window.__oatHoursBlockInstalled = true;
 
     let timer = null;
+    injectHoursStyles();
     const schedule = () => {
       clearTimeout(timer);
       timer = setTimeout(() => {
-        try { renderHoursBlock(); } catch (e) { console.error('[OAT hours]', e); }
+        try {renderHoursBlock();} catch(e) {console.error('[OAT hours]', e);}
       }, 250);
     };
     window.__oatHoursBlockRebuild = schedule;
 
     const observer = new MutationObserver(schedule);
-    observer.observe(document.documentElement, { childList: true, subtree: true });
+    observer.observe(document.documentElement, {childList: true, subtree: true});
 
     window.__oatHoursBlockCleanup = () => {
+      const st = document.getElementById('__oat_hours_style');
+      if(st) st.remove();
       observer.disconnect();
       clearTimeout(timer);
       document.querySelectorAll('.' + HOURS_BLOCK_CLASS).forEach(b => b.remove());
@@ -180,7 +200,7 @@
   }
 
   function uninstallHoursBlock() {
-    if (window.__oatHoursBlockCleanup) {
+    if(window.__oatHoursBlockCleanup) {
       window.__oatHoursBlockCleanup();
       window.__oatHoursBlockCleanup = null;
     }
@@ -192,11 +212,11 @@
     uninstall: uninstallHoursBlock,
     isInstalled: () => !!window.__oatHoursBlockInstalled,
     onStorageChange: () => {
-      if (window.__oatHoursBlockRebuild) window.__oatHoursBlockRebuild();
+      if(window.__oatHoursBlockRebuild) window.__oatHoursBlockRebuild();
     },
   });
 
-  window.__oatInstallHoursBlock     = installHoursBlock;
-  window.__oatUninstallHoursBlock   = uninstallHoursBlock;
+  window.__oatInstallHoursBlock = installHoursBlock;
+  window.__oatUninstallHoursBlock = uninstallHoursBlock;
   window.__oatIsHoursBlockInstalled = () => !!window.__oatHoursBlockInstalled;
 })();
