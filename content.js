@@ -8,6 +8,9 @@
   let __oatThemeFormat = '[{тип}] {тема}';
   let __oatThemeFormatEnabled = true;
   let __oatThemeRequired = true;
+  let __oatRangeFrom = '';
+  let __oatRangeTo = '';
+  let __oatFavoriteGroups = [];
 
   function loadSettings() {
     return new Promise((resolve) => {
@@ -17,17 +20,30 @@
           oatThemeFormat: '[{тип}] {тема}',
           oatThemeFormatEnabled: true,
           oatThemeRequired: true,
+          oatRangeFrom: '',
+          oatRangeTo: '',
+          oatFavoriteGroups: [],
         }, (res) => {
           __oatShortcuts = (res.oatShortcuts || []).map(s => String(s || '').trim()).filter(Boolean);
           __oatThemeFormat = res.oatThemeFormat || '[{тип}] {тема}';
           __oatThemeFormatEnabled = !!res.oatThemeFormatEnabled;
           __oatThemeRequired = !!res.oatThemeRequired;
+          __oatRangeFrom = res.oatRangeFrom || '';
+          __oatRangeTo = res.oatRangeTo || '';
+          __oatFavoriteGroups = (res.oatFavoriteGroups || [])
+            .map(s => String(s || '').trim()).filter(Boolean);
           resolve();
         });
       } catch {
         resolve();
       }
     });
+  }
+
+  function saveRangeSettings() {
+    try {
+      chrome.storage.local.set({ oatRangeFrom: __oatRangeFrom, oatRangeTo: __oatRangeTo });
+    } catch {}
   }
 
   // ===== Автозакрытие комментария =====
@@ -163,7 +179,6 @@
     return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   }
 
-  // Убираем старый префикс/суффикс вида [XXX], | XXX, — XXX, - XXX, : XXX
   function stripOldPrefix(theme) {
     let res = (theme || '').trim();
     if (!res) return '';
@@ -180,7 +195,6 @@
     let out = tpl
       .replace(/\{тип\}|\{type\}/gi, code)
       .replace(/\{тема\}|\{theme\}/gi, theme);
-    // подчистка: ведущие и замыкающие разделители и пробелы
     out = out.replace(/^[\s|—\-:]+/, '').replace(/[\s|—\-:]+$/, '');
     out = out.replace(/\s{2,}/g, ' ').trim();
     return out;
@@ -382,14 +396,38 @@
     window.__workHelperInstalled = false;
   }
 
-  // ===== Подсчёт часов (пункты 1 + 2) =====
+  // ===== Подсчёт часов =====
   const HOURS_BLOCK_CLASS = '__oat_hours_block';
+  const FAV_GROUP_CLASS = '__oat_fav_group';
+  const FAV_BAR_ID = '__oat_fav_groups_bar';
   let __oatLastHoursKey = '';
+  let __oatLastBadgesKey = '';
+  let __oatLastFavKey = '';
 
   function normDate(str) {
     const m = (str || '').match(/(\d{1,2})\.(\d{1,2})/);
     if (!m) return null;
     return m[1].padStart(2, '0') + '.' + m[2].padStart(2, '0');
+  }
+
+  function dateKeyDM(dm) {
+    const m = (dm || '').match(/(\d{1,2})\.(\d{1,2})/);
+    if (!m) return null;
+    const dd = Number(m[1]);
+    const mm = Number(m[2]);
+    if (!dd || !mm) return null;
+    const yearOffset = mm >= 9 ? 0 : 1;
+    return yearOffset * 10000 + mm * 100 + dd;
+  }
+
+  function dateKeyIso(iso) {
+    const m = (iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) return null;
+    const dd = Number(m[3]);
+    const mm = Number(m[2]);
+    if (!dd || !mm) return null;
+    const yearOffset = mm >= 9 ? 0 : 1;
+    return yearOffset * 10000 + mm * 100 + dd;
   }
 
   function isThemeFilled(lessonId) {
@@ -469,12 +507,23 @@
     const count = Math.min(dates.length, types.length);
     if (count === 0) return result;
 
+    const fromKey = __oatRangeFrom ? dateKeyIso(__oatRangeFrom) : null;
+    const toKey = __oatRangeTo ? dateKeyIso(__oatRangeTo) : null;
+    const hasRange = fromKey != null || toKey != null;
+
     const planRowsByDate = collectPlanRowsByDate();
 
     for (let i = 0; i < count; i++) {
       const date = dates[i];
       const type = types[i];
       if (!date || !type) continue;
+
+      if (hasRange) {
+        const dk = dateKeyDM(date);
+        if (dk == null) continue;
+        if (fromKey != null && dk < fromKey) continue;
+        if (toKey != null && dk > toKey) continue;
+      }
 
       const queue = planRowsByDate.get(date);
       if (!queue || !queue.length) continue;
@@ -499,7 +548,590 @@
     return result;
   }
 
+  // ===== Учтённые столбцы для бейджей =====
+  function getCountedColumnsForMarks() {
+    const journalTable = document.querySelector('[data-test-id="journal-table"]');
+    if (!journalTable) return null;
+
+    const thead = journalTable.querySelector('thead');
+    if (!thead) return null;
+
+    const dates = getColumnDates(thead);
+    const types = getColumnTypes(thead);
+    const count = Math.min(dates.length, types.length);
+    if (count === 0) return null;
+
+    const planRowsByDate = collectPlanRowsByDate();
+    const counted = new Array(count).fill(false);
+
+    for (let i = 0; i < count; i++) {
+      const date = dates[i];
+      const type = types[i];
+      if (!date || !type) continue;
+
+      const queue = planRowsByDate.get(date);
+      if (!queue || !queue.length) continue;
+
+      const lessonId = queue.shift();
+      if (isThemeFilled(lessonId)) counted[i] = true;
+    }
+
+    return counted;
+  }
+
+  // ===== Цвета бейджа по проценту посещаемости =====
+  function getBadgeColors(percent) {
+    if (percent <= 10) {
+      return { bg: 'rgba(0,0,0,0.10)', border: 'rgba(0,0,0,0.35)', color: '#444' };
+    }
+    if (percent <= 25) {
+      return { bg: 'rgba(139,0,0,0.15)', border: 'rgba(139,0,0,0.45)', color: '#7f1d1d' };
+    }
+    if (percent <= 50) {
+      return { bg: 'rgba(255,0,0,0.12)', border: 'rgba(255,0,0,0.40)', color: '#b91c1c' };
+    }
+    if (percent <= 75) {
+      return { bg: 'rgba(255,152,0,0.15)', border: 'rgba(255,152,0,0.45)', color: '#e65100' };
+    }
+    return { bg: 'rgba(76,175,80,0.15)', border: 'rgba(76,175,80,0.45)', color: '#2e7d32' };
+  }
+
+  // ===== Проверка ячейки на серый фон (отчислен) и на "Н" =====
+  const __oatGreyCache = new WeakMap();
+
+  function isGreyCell(cell) {
+    if (cell.classList && cell.classList.contains('ZLu3X')) return true;
+
+    const cls = cell.className;
+    const cached = __oatGreyCache.get(cell);
+    if (cached && cached.cls === cls) return cached.grey;
+
+    let bg = '';
+    try {
+      bg = getComputedStyle(cell).backgroundColor || '';
+    } catch {}
+    const grey = bg === 'rgb(229, 234, 240)'; // #e5eaf0
+    __oatGreyCache.set(cell, { cls, grey });
+    return grey;
+  }
+
+  function isAbsentCell(cell) {
+    const gowl = cell.querySelector('.gOWl_');
+    if (gowl) {
+      const t = gowl.textContent.trim().toLowerCase();
+      if (t === 'н' || t === 'n') return true;
+    }
+    return isGreyCell(cell);
+  }
+
+  // ===== Стили для бейджа и колонки =====
+  function injectBadgeStyles() {
+    if (document.getElementById('__oat_badge_style')) return;
+    const style = document.createElement('style');
+    style.id = '__oat_badge_style';
+    style.textContent = `
+      [data-test-id="journal-table"] td.ERrEx {
+        min-width: 180px !important;
+      }
+      [data-test-id="journal-table"] div._AUCq {
+        min-width: 168px !important;
+        display: flex !important;
+        align-items: center !important;
+      }
+      [data-test-id="journal-table"] div._AUCq > a._BhZm {
+        flex: 0 1 auto !important;
+        min-width: 0 !important;
+        margin-right: auto !important;
+      }
+      [data-test-id="journal-table"] div._AUCq > div[data-test-id^="send_message_for_person_"] {
+        margin-left: 0 !important;
+        flex: 0 0 auto !important;
+      }
+      [data-test-id="journal-table"] a.__oat_expelled_name {
+        background: rgba(0, 0, 0, 0.10) !important;
+        border-radius: 4px !important;
+        padding: 0 4px !important;
+      }
+      [data-test-id="journal-table"] colgroup col:first-child {
+        width: 180px !important;
+      }
+      [data-test-id="journal-table"] thead th:first-child {
+        width: 180px !important;
+      }
+    `;
+    (document.head || document.documentElement).appendChild(style);
+  }
+
+  // ===== Бейджи посещаемости + эмодзи отчисленных =====
+  function renderStudentBadges() {
+    const journalTable = document.querySelector('[data-test-id="journal-table"]');
+    if (!journalTable) return;
+
+    injectBadgeStyles();
+
+    const counted = getCountedColumnsForMarks();
+    if (!counted) return;
+
+    const totalCounted = counted.filter(Boolean).length;
+    if (totalCounted === 0) {
+      document.querySelectorAll('.__oat_absence_badge').forEach(b => b.remove());
+      document.querySelectorAll('.__oat_expelled_skull').forEach(s => s.remove());
+      document.querySelectorAll('a.__oat_expelled_name')
+        .forEach(a => a.classList.remove('__oat_expelled_name'));
+      __oatLastBadgesKey = '';
+      return;
+    }
+
+    const rows = journalTable.querySelectorAll('tbody tr');
+    const badgesData = [];
+    const stateKey = [];
+
+    for (const row of rows) {
+      const personCell = row.querySelector('div[data-test-id^="person_"]');
+      if (!personCell) continue;
+
+      const personTestId = personCell.getAttribute('data-test-id') || '';
+      const studentId = personTestId.replace('person_', '');
+      if (!studentId) continue;
+
+      const markCells = row.querySelectorAll(
+        `td[data-test-id^="mark_person_${studentId}_work_"]`
+      );
+
+      let nCount = 0;
+      let hasGrey = false;
+
+      for (let i = 0; i < markCells.length; i++) {
+        const cell = markCells[i];
+        if (!hasGrey && isGreyCell(cell)) hasGrey = true;
+        if (i < counted.length && counted[i] && isAbsentCell(cell)) nCount++;
+      }
+
+      // Процент посещаемости: (всего - прогулы) / всего * 100
+      const percent = Math.max(
+        0,
+        Math.min(100, Math.round(((totalCounted - nCount) / totalCounted) * 100))
+      );
+
+      stateKey.push(`${studentId}:${nCount}:${percent}:${hasGrey ? 1 : 0}`);
+      badgesData.push({ personCell, nCount, percent, hasGrey });
+    }
+
+    const key = stateKey.join('|');
+    if (key === __oatLastBadgesKey) return;
+    __oatLastBadgesKey = key;
+
+    for (const { personCell, nCount, percent, hasGrey } of badgesData) {
+      // --- Бейдж ---
+      let badge = personCell.querySelector('.__oat_absence_badge');
+      if (!badge) {
+        badge = document.createElement('span');
+        badge.className = '__oat_absence_badge';
+        badge.style.cssText =
+          'display:inline-flex !important;' +
+          'align-items:center !important;' +
+          'justify-content:center !important;' +
+          'flex:0 0 auto !important;' +
+          'width:44px !important;' +
+          'min-width:44px !important;' +
+          'max-width:44px !important;' +
+          'overflow:visible !important;' +
+          'text-overflow:clip !important;' +
+          'white-space:nowrap !important;' +
+          'margin:0 4px 0 4px !important;' +
+          'padding:1px 0 !important;' +
+          'border-radius:4px !important;' +
+          'font-size:10px !important;' +
+          'font-weight:600 !important;' +
+          'vertical-align:middle !important;' +
+          'cursor:help !important;' +
+          'font-family:system-ui,-apple-system,"Segoe UI",sans-serif !important;' +
+          'line-height:1.2 !important;' +
+          'box-sizing:border-box !important;' +
+          'text-align:center !important;';
+
+        badge.addEventListener('click', (e) => e.stopPropagation());
+
+        const sendEl = personCell.querySelector(
+          '[data-test-id^="send_message_for_person_"]'
+        );
+        if (sendEl) {
+          sendEl.insertAdjacentElement('beforebegin', badge);
+        } else {
+          const linkEl = personCell.querySelector('a._BhZm');
+          if (linkEl) linkEl.insertAdjacentElement('afterend', badge);
+          else personCell.appendChild(badge);
+        }
+      }
+
+      const colors = getBadgeColors(percent);
+      badge.style.background = colors.bg;
+      badge.style.border = `1px solid ${colors.border}`;
+      badge.style.color = colors.color;
+
+      badge.textContent = `${percent}%`;
+      badge.title = `Кол-во Н: ${nCount}`;
+
+      // --- Отчисленный: 💀 + серый фон имени ---
+      const linkEl = personCell.querySelector('a._BhZm');
+      let skull = personCell.querySelector('.__oat_expelled_skull');
+
+      if (hasGrey) {
+        if (linkEl) linkEl.classList.add('__oat_expelled_name');
+
+        if (!skull) {
+          skull = document.createElement('span');
+          skull.className = '__oat_expelled_skull';
+          skull.textContent = '💀';
+          skull.title = 'Есть серые клетки (студент отчислен)';
+          skull.style.cssText =
+            'display:inline-flex !important;' +
+            'align-items:center !important;' +
+            'flex:0 0 auto !important;' +
+            'margin-left:4px !important;' +
+            'font-size:13px !important;' +
+            'line-height:1 !important;' +
+            'vertical-align:middle !important;' +
+            'cursor:help !important;';
+
+          if (linkEl) linkEl.insertAdjacentElement('afterend', skull);
+          else personCell.appendChild(skull);
+        }
+      } else {
+        if (linkEl) linkEl.classList.remove('__oat_expelled_name');
+        if (skull) skull.remove();
+      }
+    }
+  }
+
+  // ===== Избранные группы =====
+  function normGroupName(s) {
+    return String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
+  }
+
+  function matchesFavoriteGroup(name, id) {
+    const n = normGroupName(name);
+    const idNorm = String(id || '').replace(/^#/, '').trim();
+    for (const fav of __oatFavoriteGroups) {
+      const f = normGroupName(fav);
+      if (!f) continue;
+      if (f === n) return true;
+      const fId = f.replace(/^#/, '');
+      if (fId && fId === idNorm) return true;
+    }
+    return false;
+  }
+
+  function injectFavoriteGroupStyles() {
+    if (document.getElementById('__oat_fav_style')) return;
+    const style = document.createElement('style');
+    style.id = '__oat_fav_style';
+    style.textContent = `
+      #classes a.__oat_fav_group {
+        display: inline-block !important;
+        padding: 2px 8px !important;
+        border-radius: 6px !important;
+        background: rgba(33,150,243,0.15) !important;
+        border: 1px solid rgba(33,150,243,0.35) !important;
+        font-weight: 700 !important;
+        color: #0d47a1 !important;
+      }
+      .__oat_fav_groups_bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+        margin: 8px 0;
+        padding: 6px 8px;
+        background: #f6f8fa;
+        border: 1px solid #d0d7de;
+        border-radius: 6px;
+        font-family: system-ui,-apple-system,"Segoe UI",sans-serif;
+      }
+      .__oat_fav_groups_bar .__oat_fav_label {
+        font-size: 12px;
+        color: #57606a;
+        margin-right: 4px;
+      }
+      .__oat_fav_group_btn {
+        padding: 4px 10px;
+        border-radius: 6px;
+        border: 1px solid rgba(33,150,243,0.35);
+        background: rgba(33,150,243,0.12);
+        color: #0d47a1;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        font-family: inherit;
+      }
+      .__oat_fav_group_btn:hover {
+        background: rgba(33,150,243,0.22);
+      }
+      .JXvyO:has(> .oRryc[data-test-id="group-list"]) {
+        display: flex !important;
+        flex-direction: column !important;
+      }
+      .JXvyO:has(> .oRryc[data-test-id="group-list"]) > .oRryc {
+        flex: 0 0 auto !important;
+      }
+      .JXvyO:has(> .oRryc[data-test-id="group-list"]) > .oRryc.__oat_fav_option {
+        order: -1 !important;
+        background: rgba(255,152,0,0.15) !important;
+        border-left: 3px solid rgba(255,152,0,0.6) !important;
+        font-weight: 700 !important;
+      }
+    `;
+    (document.head || document.documentElement).appendChild(style);
+  }
+
+  // Подсветка ссылок в #classes + панель кнопок
+  function applyFavoriteHighlight() {
+    const classesEl = document.getElementById('classes');
+    if (!classesEl) return;
+
+    let list = [...classesEl.querySelectorAll('a[title="Открыть журналы этой группы"]')];
+    if (!list.length) list = [...classesEl.querySelectorAll('a[href^="#"]')];
+
+    const favKey = __oatFavoriteGroups.map(normGroupName).filter(Boolean).sort().join(',');
+    const domKey = list.map(a => {
+      const href = a.getAttribute('href') || '';
+      return normGroupName(a.textContent) + '|' + href;
+    }).join(';');
+    const key = favKey + '##' + domKey;
+
+    const matched = [];
+    let allApplied = true;
+
+    for (const a of list) {
+      const href = a.getAttribute('href') || '';
+      const id = href.replace(/^#/, '');
+      const displayName = (a.textContent || '').replace(/\s+/g, ' ').trim();
+      const isFav = matchesFavoriteGroup(displayName, id);
+
+      if (isFav) {
+        matched.push({ anchor: a, name: displayName, id, href });
+        if (!a.classList.contains(FAV_GROUP_CLASS)) allApplied = false;
+      } else {
+        if (a.classList.contains(FAV_GROUP_CLASS)) allApplied = false;
+      }
+    }
+
+    const barExisting = document.getElementById(FAV_BAR_ID);
+    const needBar = matched.length > 0;
+
+    if (key === __oatLastFavKey && allApplied && (barExisting || !needBar)) {
+      return;
+    }
+
+    // Применяем классы
+    for (const a of list) {
+      const href = a.getAttribute('href') || '';
+      const id = href.replace(/^#/, '');
+      const displayName = (a.textContent || '').replace(/\s+/g, ' ').trim();
+      const isFav = matchesFavoriteGroup(displayName, id);
+      if (isFav) a.classList.add(FAV_GROUP_CLASS);
+      else a.classList.remove(FAV_GROUP_CLASS);
+    }
+
+    // Пересоздаём панель
+    const oldBar = document.getElementById(FAV_BAR_ID);
+    if (oldBar) oldBar.remove();
+
+    if (matched.length) {
+      const bar = document.createElement('div');
+      bar.id = FAV_BAR_ID;
+      bar.className = '__oat_fav_groups_bar';
+
+      const label = document.createElement('span');
+      label.className = '__oat_fav_label';
+      label.textContent = 'Избранные группы:';
+      bar.appendChild(label);
+
+      for (const item of matched) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = '__oat_fav_group_btn';
+        btn.textContent = item.name;
+        btn.title = 'Открыть журнал группы ' + item.name;
+        btn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          let a = item.anchor;
+          if (!a || !a.isConnected) {
+            a = [...classesEl.querySelectorAll('a[href^="#"]')]
+              .find(x => x.getAttribute('href') === item.href);
+          }
+          if (a) a.click();
+          else if (item.id) window.location.hash = '#' + item.id;
+        });
+        bar.appendChild(btn);
+      }
+
+      classesEl.parentNode.insertBefore(bar, classesEl);
+    }
+
+    __oatLastFavKey = key;
+  }
+
+  // Избранные группы в списке selected-group (dropdown)
+  function applyFavoriteDropdown() {
+    const containers = [...document.querySelectorAll('[data-test-id="selected-group"]')];
+    if (!containers.length) {
+      // fallback: ищем .JXvyO со списком групп
+      document.querySelectorAll('.JXvyO').forEach(l => {
+        if (l.querySelector('.oRryc[data-test-id="group-list"]')) containers.push(l);
+      });
+    }
+    if (!containers.length) return;
+
+    for (const container of containers) {
+      const options = [...container.querySelectorAll('.oRryc[data-test-id="group-list"]')];
+      if (!options.length) continue;
+
+      for (const opt of options) {
+        const rawId = opt.id || '';
+        const id = rawId.startsWith('option-') ? rawId.slice(7) : rawId;
+        const name = (opt.textContent || '').replace(/\s+/g, ' ').trim();
+        const isFav = matchesFavoriteGroup(name, id);
+
+        if (isFav) {
+          if (!opt.classList.contains('__oat_fav_option')) {
+            opt.classList.add('__oat_fav_option');
+          }
+        } else {
+          if (opt.classList.contains('__oat_fav_option')) {
+            opt.classList.remove('__oat_fav_option');
+          }
+        }
+      }
+    }
+  }
+
+  function installFavoriteGroups() {
+    if (window.__oatFavoriteGroupsInstalled) return;
+    window.__oatFavoriteGroupsInstalled = true;
+
+    injectFavoriteGroupStyles();
+
+    let timer = null;
+    const schedule = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        try { applyFavoriteHighlight(); } catch (e) { console.error('[OAT fav groups]', e); }
+        try { applyFavoriteDropdown(); } catch (e) { console.error('[OAT fav dropdown]', e); }
+      }, 200);
+    };
+
+    window.__oatFavoriteGroupsRebuild = () => {
+      __oatLastFavKey = '';
+      schedule();
+    };
+
+    const observer = new MutationObserver(schedule);
+    observer.observe(document.documentElement, { childList: true, subtree: true });
+
+    window.__oatFavoriteGroupsCleanup = () => {
+      observer.disconnect();
+      clearTimeout(timer);
+      document.querySelectorAll('.' + FAV_GROUP_CLASS)
+        .forEach(el => el.classList.remove(FAV_GROUP_CLASS));
+      document.querySelectorAll('.__oat_fav_option')
+        .forEach(el => el.classList.remove('__oat_fav_option'));
+      const bar = document.getElementById(FAV_BAR_ID);
+      if (bar) bar.remove();
+      const st = document.getElementById('__oat_fav_style');
+      if (st) st.remove();
+      __oatLastFavKey = '';
+      window.__oatFavoriteGroupsRebuild = null;
+    };
+
+    schedule();
+  }
+
+  function uninstallFavoriteGroups() {
+    if (window.__oatFavoriteGroupsCleanup) {
+      window.__oatFavoriteGroupsCleanup();
+      window.__oatFavoriteGroupsCleanup = null;
+    }
+    window.__oatFavoriteGroupsInstalled = false;
+  }
+
+  // ===== Контролы диапазона дат =====
+  function buildRangeControls() {
+    const ctrl = document.createElement('div');
+    ctrl.className = '__oat_range_ctrl';
+    ctrl.style.cssText =
+      'display:inline-flex;align-items:center;gap:4px;font-size:12px;color:#57606a;';
+    ctrl.addEventListener('click', (e) => e.stopPropagation());
+
+    const label = document.createElement('span');
+    label.textContent = 'Период:';
+    label.style.cssText = 'font-size:12px;color:#57606a;margin-right:2px;';
+
+    const fromInput = document.createElement('input');
+    fromInput.type = 'date';
+    fromInput.className = '__oat_range_from';
+    fromInput.title = 'Начало периода (включительно)';
+    fromInput.style.cssText =
+      'padding:3px 6px;border:1px solid #c7d0da;border-radius:4px;' +
+      'font-size:12px;font-family:inherit;color:#1f2328;background:#fff;';
+    fromInput.value = __oatRangeFrom;
+    fromInput.addEventListener('change', () => {
+      __oatRangeFrom = fromInput.value;
+      saveRangeSettings();
+      __oatLastHoursKey = '';
+      renderHoursBlock();
+    });
+
+    const dash = document.createElement('span');
+    dash.textContent = '—';
+    dash.style.cssText = 'color:#57606a;';
+
+    const toInput = document.createElement('input');
+    toInput.type = 'date';
+    toInput.className = '__oat_range_to';
+    toInput.title = 'Конец периода (включительно)';
+    toInput.style.cssText =
+      'padding:3px 6px;border:1px solid #c7d0da;border-radius:4px;' +
+      'font-size:12px;font-family:inherit;color:#1f2328;background:#fff;';
+    toInput.value = __oatRangeTo;
+    toInput.addEventListener('change', () => {
+      __oatRangeTo = toInput.value;
+      saveRangeSettings();
+      __oatLastHoursKey = '';
+      renderHoursBlock();
+    });
+
+    const clearBtn = document.createElement('button');
+    clearBtn.type = 'button';
+    clearBtn.textContent = '×';
+    clearBtn.title = 'Сбросить период';
+    clearBtn.style.cssText =
+      'padding:2px 6px;border:1px solid #c7d0da;background:#fff;' +
+      'border-radius:4px;font-size:12px;cursor:pointer;color:#cf222e;' +
+      'line-height:1;font-family:inherit;';
+    clearBtn.addEventListener('click', () => {
+      __oatRangeFrom = '';
+      __oatRangeTo = '';
+      saveRangeSettings();
+      fromInput.value = '';
+      toInput.value = '';
+      __oatLastHoursKey = '';
+      renderHoursBlock();
+    });
+
+    ctrl.append(label, fromInput, dash, toInput, clearBtn);
+    return ctrl;
+  }
+
+  function applyHeaderMargin() {
+    const marginHeader = document.querySelector('.UZsOm');
+    if (marginHeader) marginHeader.style.marginBottom = '-15px';
+  }
+
   function renderHoursBlock() {
+    applyHeaderMargin();
+
     const header = document.querySelector('[data-test-id="journal-header"]');
     if (!header) return;
 
@@ -509,14 +1141,18 @@
     if (!anchor) return;
 
     const { total, byType, skippedTheme, skippedNoHours } = computeHoursFromJournalTable();
-    const key = JSON.stringify({ total, byType, skippedTheme, skippedNoHours });
+    const key = JSON.stringify({
+      total, byType, skippedTheme, skippedNoHours,
+      from: __oatRangeFrom, to: __oatRangeTo,
+    });
 
     let block = anchor.querySelector(':scope > .' + HOURS_BLOCK_CLASS);
     if (!block) {
       block = document.createElement('div');
       block.className = HOURS_BLOCK_CLASS;
       block.style.cssText =
-        'display:inline-flex;align-items:center;margin-left:12px;vertical-align:middle;';
+        'display:inline-flex;align-items:center;margin-left:12px;vertical-align:middle;' +
+        'gap:8px;flex-wrap:wrap;';
       anchor.appendChild(block);
       __oatLastHoursKey = '';
     }
@@ -524,13 +1160,25 @@
     if (key === __oatLastHoursKey) return;
     __oatLastHoursKey = key;
 
-    const inner = document.createElement('div');
-    inner.className = '__oat_hours_inner';
-    inner.style.cssText =
-      'background:#2196f3;color:#fff;border-radius:8px;padding:6px 12px;' +
-      'font-weight:700;font-size:13px;line-height:1.35;text-align:left;' +
-      'box-shadow:0 2px 8px rgba(33,150,243,.35);white-space:nowrap;' +
-      'font-family:system-ui,-apple-system,"Segoe UI",sans-serif;';
+    let rangeCtrl = block.querySelector(':scope > .__oat_range_ctrl');
+    if (!rangeCtrl) {
+      rangeCtrl = buildRangeControls();
+      block.appendChild(rangeCtrl);
+    }
+
+    let inner = block.querySelector(':scope > .__oat_hours_inner');
+    if (!inner) {
+      inner = document.createElement('div');
+      inner.className = '__oat_hours_inner';
+      inner.style.cssText =
+        'background:#2196f3;color:#fff;border-radius:8px;padding:6px 12px;' +
+        'font-weight:700;font-size:13px;line-height:1.35;text-align:left;' +
+        'box-shadow:0 2px 8px rgba(33,150,243,.35);white-space:nowrap;' +
+        'font-family:system-ui,-apple-system,"Segoe UI",sans-serif;';
+      block.appendChild(inner);
+    }
+
+    inner.innerHTML = '';
 
     const lines = [`Всего часов: ${total}`];
     const entries = Object.entries(byType)
@@ -549,9 +1197,6 @@
       if (i > 0) inner.appendChild(document.createElement('br'));
       inner.appendChild(document.createTextNode(line));
     });
-
-    block.innerHTML = '';
-    block.appendChild(inner);
   }
 
   function installHoursBlock() {
@@ -563,6 +1208,7 @@
       clearTimeout(timer);
       timer = setTimeout(() => {
         try { renderHoursBlock(); } catch (e) { console.error('[OAT hours]', e); }
+        try { renderStudentBadges(); } catch (e) { console.error('[OAT badges]', e); }
       }, 250);
     };
     window.__oatHoursBlockRebuild = schedule;
@@ -574,6 +1220,13 @@
       observer.disconnect();
       clearTimeout(timer);
       document.querySelectorAll('.' + HOURS_BLOCK_CLASS).forEach(b => b.remove());
+      document.querySelectorAll('.__oat_absence_badge').forEach(b => b.remove());
+      document.querySelectorAll('.__oat_expelled_skull').forEach(s => s.remove());
+      document.querySelectorAll('a.__oat_expelled_name')
+        .forEach(a => a.classList.remove('__oat_expelled_name'));
+      const st = document.getElementById('__oat_badge_style');
+      if (st) st.remove();
+      __oatLastBadgesKey = '';
       window.__oatHoursBlockRebuild = null;
     };
 
@@ -611,6 +1264,25 @@
           __oatThemeRequired = !!changes.oatThemeRequired.newValue;
           dirty = true;
         }
+        if (changes.oatRangeFrom) {
+          __oatRangeFrom = changes.oatRangeFrom.newValue || '';
+          const inp = document.querySelector('.__oat_range_from');
+          if (inp && inp.value !== __oatRangeFrom) inp.value = __oatRangeFrom;
+          dirty = true;
+        }
+        if (changes.oatRangeTo) {
+          __oatRangeTo = changes.oatRangeTo.newValue || '';
+          const inp = document.querySelector('.__oat_range_to');
+          if (inp && inp.value !== __oatRangeTo) inp.value = __oatRangeTo;
+          dirty = true;
+        }
+        if (changes.oatFavoriteGroups) {
+          __oatFavoriteGroups = (changes.oatFavoriteGroups.newValue || [])
+            .map(s => String(s || '').trim()).filter(Boolean);
+          __oatLastFavKey = '';
+          if (window.__oatFavoriteGroupsRebuild) window.__oatFavoriteGroupsRebuild();
+          dirty = true;
+        }
         if (!dirty) return;
         if (window.__workHelperRebuildBars) window.__workHelperRebuildBars();
         if (window.__oatHoursBlockRebuild) window.__oatHoursBlockRebuild();
@@ -631,11 +1303,16 @@
   window.__oatUninstallHoursBlock   = uninstallHoursBlock;
   window.__oatIsHoursBlockInstalled = () => !!window.__oatHoursBlockInstalled;
 
+  window.__oatInstallFavoriteGroups     = installFavoriteGroups;
+  window.__oatUninstallFavoriteGroups   = uninstallFavoriteGroups;
+  window.__oatIsFavoriteGroupsInstalled = () => !!window.__oatFavoriteGroupsInstalled;
+
   // Запуск после загрузки настроек
   loadSettings().then(() => {
     installAutoClose();
     installWorkHelper();
     installHoursBlock();
+    installFavoriteGroups();
     installStorageListener();
   });
 })();

@@ -15,14 +15,21 @@ const panels = {
 const DEFAULT_SHORTCUTS = ['ОТВ', 'УР', 'ЛЗ', 'ПРК', 'ЛЕК'];
 const DEFAULT_THEME_FORMAT = '[{тип}] {тема}';
 const DEFAULT_THEME_FORMAT_ENABLED = true;
+const DEFAULT_FAVORITE_GROUPS = [];
 
 const shortcutsList = document.getElementById('shortcutsList');
 const addShortcutBtn = document.getElementById('addShortcut');
 const resetShortcutsBtn = document.getElementById('resetShortcuts');
+
+const favoriteGroupsList = document.getElementById('favoriteGroupsList');
+const addFavoriteGroupBtn = document.getElementById('addFavoriteGroup');
+const resetFavoriteGroupsBtn = document.getElementById('resetFavoriteGroups');
+
 const themeFormatEnabledBtn = document.getElementById('themeFormatEnabled');
 const themeFormatInput = document.getElementById('themeFormatInput');
 
 let shortcuts = [...DEFAULT_SHORTCUTS];
+let favoriteGroups = [...DEFAULT_FAVORITE_GROUPS];
 
 // ---------- Tabs ----------
 tabs.forEach(tab => {
@@ -156,6 +163,71 @@ resetShortcutsBtn.addEventListener('click', () => {
 });
 
 loadShortcuts().then(renderShortcuts);
+
+// ---------- Favorite groups ----------
+
+function loadFavoriteGroups() {
+  return new Promise((resolve) => {
+    chrome.storage.local.get({ oatFavoriteGroups: DEFAULT_FAVORITE_GROUPS }, (res) => {
+      const arr = Array.isArray(res.oatFavoriteGroups) ? res.oatFavoriteGroups : DEFAULT_FAVORITE_GROUPS;
+      favoriteGroups = arr.map(s => String(s || '').trim()).filter(Boolean);
+      resolve(favoriteGroups);
+    });
+  });
+}
+
+function saveFavoriteGroups() {
+  chrome.storage.local.set({
+    oatFavoriteGroups: favoriteGroups.map(s => String(s || '').trim()).filter(Boolean)
+  });
+}
+
+function renderFavoriteGroups() {
+  favoriteGroupsList.innerHTML = '';
+  favoriteGroups.forEach((name, idx) => {
+    const row = document.createElement('div');
+    row.className = 'shortcut-row';
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.value = name;
+    input.placeholder = 'Например: ИС314';
+    input.addEventListener('input', () => {
+      favoriteGroups[idx] = input.value;
+      saveFavoriteGroups();
+    });
+
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'icon-btn';
+    del.textContent = '✕';
+    del.title = 'Удалить';
+    del.addEventListener('click', () => {
+      favoriteGroups.splice(idx, 1);
+      saveFavoriteGroups();
+      renderFavoriteGroups();
+    });
+
+    row.append(input, del);
+    favoriteGroupsList.appendChild(row);
+  });
+}
+
+addFavoriteGroupBtn.addEventListener('click', () => {
+  favoriteGroups.push('');
+  saveFavoriteGroups();
+  renderFavoriteGroups();
+  const inputs = favoriteGroupsList.querySelectorAll('input');
+  inputs[inputs.length - 1]?.focus();
+});
+
+resetFavoriteGroupsBtn.addEventListener('click', () => {
+  favoriteGroups = [...DEFAULT_FAVORITE_GROUPS];
+  saveFavoriteGroups();
+  renderFavoriteGroups();
+});
+
+loadFavoriteGroups().then(renderFavoriteGroups);
 
 // ---------- Формат темы ----------
 
