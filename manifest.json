@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "OAT: Список студентов",
+  "version": "1.0.0",
+  "description": "Собирает значения атрибута title у всех элементов с классом _BhZm на активной странице.",
+  "permissions": ["activeTab", "scripting", "clipboardWrite", "storage"],
+  "action": {
+    "default_title": "OAT: Список студентов",
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://dnevnik.ru/*", "https://*.dnevnik.ru/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "icons": {
+    "128": "logo128.png"
+  }
+}

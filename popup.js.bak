@@ -1,0 +1,370 @@
+const collectBtn = document.getElementById('collect');
+const copyBtn    = document.getElementById('copy');
+const out        = document.getElementById('out');
+const statusEl   = document.getElementById('status');
+const autoCloseBtn  = document.getElementById('autoClose');
+const workHelperBtn = document.getElementById('workHelper');
+
+function setStatus(text, kind = '') {
+  statusEl.textContent = text;
+  statusEl.className = 'status' + (kind ? ' ' + kind : '');
+}
+
+async function getActiveTab() {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  return tab;
+}
+
+// ---------- Сбор и копирование ----------
+
+collectBtn.addEventListener('click', async () => {
+  collectBtn.disabled = true;
+  copyBtn.disabled = true;
+  setStatus('Собираю…');
+
+  try {
+    const tab = await getActiveTab();
+    const [result] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: () => {
+        const els = document.querySelectorAll('._BhZm');
+        return [...els].map(e => e.getAttribute('title')).filter(Boolean);
+      }
+    });
+
+    const titles = result?.result ?? [];
+    if (!titles.length) {
+      out.value = '';
+      copyBtn.disabled = true;
+      setStatus('Элементы с классом ._BhZm не найдены (или у них нет title).', 'err');
+    } else {
+      out.value = titles.join('\n');
+      copyBtn.disabled = false;
+      setStatus(`Найдено: ${titles.length}`, 'ok');
+    }
+  } catch (e) {
+    setStatus('Ошибка: ' + e.message, 'err');
+  } finally {
+    collectBtn.disabled = false;
+  }
+});
+
+copyBtn.addEventListener('click', async () => {
+  if (!out.value) return;
+  try {
+    await navigator.clipboard.writeText(out.value);
+    copyBtn.textContent = '✓ Скопировано';
+    setTimeout(() => copyBtn.textContent = 'Копировать', 1500);
+  } catch (e) {
+    out.select();
+    setStatus('Не удалось записать в буфер. Нажмите Ctrl+C.', 'err');
+  }
+});
+
+// ---------- Автозакрытие попапа комментария ----------
+
+async function installAutoClose(tabId) {
+  await chrome.scripting.executeScript({
+    target: { tabId },
+    func: () => {
+      if (window.__commentPopupAutoCloseInstalled) return;
+
+      const MODAL_SELECTOR = '#journal_modal';
+      const observers = [];
+      const handledPopups = new WeakSet();
+
+      const closeIfOpen = () => {
+        const popup = document.querySelector('[data-test-id="mark_comment_popup"]');
+        if (!popup) return;
+
+        const saveBtn = popup.querySelector('[data-test-id="mark_comment_save_button"]');
+        const ta      = popup.querySelector('textarea');
+        if (!saveBtn || !ta) return;
+        if (handledPopups.has(popup)) return;
+        handledPopups.add(popup);
+
+        if (!ta.value.trim()) {
+          const setter = Object.getOwnPropertyDescriptor(
+            window.HTMLTextAreaElement.prototype, 'value'
+          ).set;
+          setter.call(ta, '.');
+          ta.dispatchEvent(new Event('input',  { bubbles: true }));
+          ta.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+
+        requestAnimationFrame(() => {
+          const b = document.querySelector('[data-test-id="mark_comment_save_button"]');
+          if (b && !b.disabled) b.click();
+        });
+      };
+
+      const startObserving = (modal) => {
+        closeIfOpen();
+        const o = new MutationObserver(() => closeIfOpen());
+        o.observe(modal, { childList: true, subtree: true });
+        observers.push(o);
+      };
+
+      const modal = document.querySelector(MODAL_SELECTOR);
+      if (modal) {
+        startObserving(modal);
+      } else {
+        const boot = new MutationObserver(() => {
+          const m = document.querySelector(MODAL_SELECTOR);
+          if (m) { boot.disconnect(); startObserving(m); }
+        });
+        boot.observe(document.documentElement, { childList: true, subtree: true });
+        observers.push(boot);
+      }
+
+      window.__commentPopupAutoCloseCleanup = () => {
+        observers.forEach(o => o.disconnect());
+        observers.length = 0;
+      };
+      window.__commentPopupAutoCloseInstalled = true;
+    }
+  });
+}
+
+async function uninstallAutoClose(tabId) {
+  await chrome.scripting.executeScript({
+    target: { tabId },
+    func: () => {
+      if (window.__commentPopupAutoCloseCleanup) {
+        window.__commentPopupAutoCloseCleanup();
+        window.__commentPopupAutoCloseCleanup = null;
+      }
+      window.__commentPopupAutoCloseInstalled = false;
+    }
+  });
+}
+
+async function isAutoCloseInstalled(tabId) {
+  const [r] = await chrome.scripting.executeScript({
+    target: { tabId },
+    func: () => !!window.__commentPopupAutoCloseInstalled,
+  });
+  return r?.result ?? false;
+}
+
+function updateAutoCloseUI(on) {
+  autoCloseBtn.textContent = on ? 'Автозакрытие комменатрия: вкл' : 'Автозакрытие комменатрия: выкл';
+  autoCloseBtn.classList.toggle('active', on);
+}
+
+// ---------- Быстрый выбор вида работы ----------
+
+async function installWorkHelper(tabId) {
+  await chrome.scripting.executeScript({
+    target: { tabId },
+    func: () => {
+      if (window.__workHelperInstalled) return;
+
+      const SHORTCUTS = [
+        { code: 'ОТВ', full: 'Ответ на уроке' },
+        { code: 'УР',  full: 'Урок' },
+        { code: 'ЛЗ',  full: 'Лабораторное занятие' },
+        { code: 'ПРК', full: 'Практика' },
+        { code: 'ЛЕК', full: 'Лекция' },
+      ];
+
+      const MODAL_SELECTOR = '#journal_modal';
+      const observers = [];
+
+      // "ОТВ - Ответ на уроке" -> "ОТВ"
+      const firstWord = (s) => (s || '').trim().split(/\s+/)[0] || '';
+
+      const getCurrentValue = (popup) =>
+        popup.querySelector('.KNPV3 .Q61ux .f2hTK')?.textContent || '';
+
+      // Полная эмуляция клика — React-обработчики любят mousedown
+      const fireClick = (el) => {
+        el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+        el.dispatchEvent(new MouseEvent('mouseup',   { bubbles: true, cancelable: true }));
+        el.click();
+      };
+
+      const selectOption = (popup, code) => {
+        // уже стоит этот код — ничего не делаем
+        if (firstWord(getCurrentValue(popup)) === code) return;
+
+        const trigger =
+          popup.querySelector('.KNPV3 .Q61ux') ||
+          popup.querySelector('.KNPV3');
+        if (!trigger) return;
+
+        fireClick(trigger);
+
+        // Опрос: ждём, пока список опций появится (порталы, анимации, React-рендер)
+        let tries = 0;
+        const maxTries = 40; // ~2 сек при 50мс
+        const poll = () => {
+          tries++;
+          // Ищем документ-широко — на случай, если дропдаун рендерится порталом
+          const options = document.querySelectorAll('.JXvyO .oRryc');
+          for (const opt of options) {
+            if (firstWord(opt.textContent) === code) {
+              fireClick(opt);
+              return;
+            }
+          }
+          if (tries < maxTries) setTimeout(poll, 50);
+        };
+        setTimeout(poll, 50);
+      };
+
+      const addBar = (popup) => {
+        if (popup.querySelector('.__work_helper_bar')) return;
+
+        const bar = document.createElement('div');
+        bar.className = '__work_helper_bar';
+        bar.style.cssText =
+          'display:flex;gap:6px;padding:8px 12px;margin-bottom:8px;' +
+          'background:#f5f7fa;border-radius:6px;flex-wrap:wrap;align-items:center;';
+
+        const label = document.createElement('span');
+        label.textContent = 'Быстрый выбор:';
+        label.style.cssText = 'font-size:12px;color:#6c7a89;margin-right:4px;';
+        bar.appendChild(label);
+
+        for (const sc of SHORTCUTS) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.textContent = sc.code;
+          b.title = sc.code + ' — ' + sc.full;
+          b.style.cssText =
+            'padding:4px 12px;border:1px solid #c7d0da;background:#fff;' +
+            'border-radius:4px;cursor:pointer;font-size:12px;font-weight:600;' +
+            'color:#2c3e50;';
+          b.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            // Свежая ссылка на попап: React мог перерисовать DOM
+            const fresh = document.querySelector('[data-test-id="work-popup"]');
+            if (fresh) selectOption(fresh, sc.code);
+          });
+          bar.appendChild(b);
+        }
+
+        const anchor = popup.querySelector('.UNaap');
+        if (anchor) anchor.insertBefore(bar, anchor.firstChild);
+        else popup.appendChild(bar);
+      };
+
+      const scan = () => {
+        const popup = document.querySelector('[data-test-id="work-popup"]');
+        if (popup) addBar(popup);
+      };
+
+      const startObserving = (modal) => {
+        scan();
+        const o = new MutationObserver(scan);
+        o.observe(modal, { childList: true, subtree: true });
+        observers.push(o);
+      };
+
+      const modal = document.querySelector(MODAL_SELECTOR);
+      if (modal) {
+        startObserving(modal);
+      } else {
+        const boot = new MutationObserver(() => {
+          const m = document.querySelector(MODAL_SELECTOR);
+          if (m) { boot.disconnect(); startObserving(m); }
+        });
+        boot.observe(document.documentElement, { childList: true, subtree: true });
+        observers.push(boot);
+      }
+
+      window.__workHelperCleanup = () => {
+        observers.forEach(o => o.disconnect());
+        observers.length = 0;
+        document.querySelectorAll('.__work_helper_bar').forEach(b => b.remove());
+      };
+      window.__workHelperInstalled = true;
+    }
+  });
+}
+
+async function uninstallWorkHelper(tabId) {
+  await chrome.scripting.executeScript({
+    target: { tabId },
+    func: () => {
+      if (window.__workHelperCleanup) {
+        window.__workHelperCleanup();
+        window.__workHelperCleanup = null;
+      }
+      window.__workHelperInstalled = false;
+    }
+  });
+}
+
+async function isWorkHelperInstalled(tabId) {
+  const [r] = await chrome.scripting.executeScript({
+    target: { tabId },
+    func: () => !!window.__workHelperInstalled,
+  });
+  return r?.result ?? false;
+}
+
+function updateWorkHelperUI(on) {
+  workHelperBtn.textContent = on ? 'Быстрый выбор: вкл' : 'Быстрый выбор: выкл';
+  workHelperBtn.classList.toggle('active', on);
+}
+
+// ---------- Инициализация при открытии popup ----------
+
+(async () => {
+  try {
+    const tab = await getActiveTab();
+
+    if (!(await isAutoCloseInstalled(tab.id))) {
+      await installAutoClose(tab.id);
+    }
+    updateAutoCloseUI(true);
+
+    if (!(await isWorkHelperInstalled(tab.id))) {
+      await installWorkHelper(tab.id);
+    }
+    updateWorkHelperUI(true);
+  } catch { /* ignore */ }
+})();
+
+// ---------- Тумблеры ----------
+
+autoCloseBtn.addEventListener('click', async () => {
+  autoCloseBtn.disabled = true;
+  try {
+    const tab = await getActiveTab();
+    const on = await isAutoCloseInstalled(tab.id);
+    if (on) {
+      await uninstallAutoClose(tab.id);
+      updateAutoCloseUI(false);
+    } else {
+      await installAutoClose(tab.id);
+      updateAutoCloseUI(true);
+    }
+  } catch (e) {
+    setStatus('Ошибка: ' + e.message, 'err');
+  } finally {
+    autoCloseBtn.disabled = false;
+  }
+});
+
+workHelperBtn.addEventListener('click', async () => {
+  workHelperBtn.disabled = true;
+  try {
+    const tab = await getActiveTab();
+    const on = await isWorkHelperInstalled(tab.id);
+    if (on) {
+      await uninstallWorkHelper(tab.id);
+      updateWorkHelperUI(false);
+    } else {
+      await installWorkHelper(tab.id);
+      updateWorkHelperUI(true);
+    }
+  } catch (e) {
+    setStatus('Ошибка: ' + e.message, 'err');
+  } finally {
+    workHelperBtn.disabled = false;
+  }
+});

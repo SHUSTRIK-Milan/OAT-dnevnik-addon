@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 0;
+      width: 420px;
+      font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+      color: #1f2328;
+      background: #fff;
+    }
+    .tabs {
+      display: flex;
+      border-bottom: 1px solid #d0d7de;
+      background: #f6f8fa;
+    }
+    .tab {
+      flex: 1;
+      padding: 10px 12px;
+      border: none;
+      background: transparent;
+      font: inherit;
+      font-weight: 600;
+      color: #57606a;
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+    }
+    .tab:hover { color: #1f2328; }
+    .tab.active {
+      color: #1f2328;
+      background: #fff;
+      border-bottom-color: #2196f3;
+    }
+    .panel { padding: 14px; }
+    .hidden { display: none; }
+    h2 {
+      font-size: 12px;
+      margin: 14px 0 8px;
+      font-weight: 600;
+      color: #57606a;
+      text-transform: uppercase;
+      letter-spacing: .3px;
+    }
+    h2:first-child { margin-top: 0; }
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    button {
+      padding: 8px 12px;
+      border: none;
+      border-radius: 6px;
+      background: #2196f3;
+      color: #fff;
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background .15s;
+    }
+    button:hover { background: #1976d2; }
+    button:disabled { background: #b0bec5; cursor: default; }
+    button.secondary {
+      background: #eef1f4;
+      color: #1f2328;
+    }
+    button.secondary:hover { background: #dde2e8; }
+    button.icon-btn {
+      padding: 4px 8px;
+      border: 1px solid #d0d7de;
+      background: #fff;
+      color: #cf222e;
+      border-radius: 6px;
+      cursor: pointer;
+      font: inherit;
+      font-weight: 600;
+      line-height: 1;
+    }
+    button.icon-btn:hover { background: #fff5f5; border-color: #cf222e; }
+    textarea {
+      width: 100%;
+      height: 320px;
+      padding: 8px;
+      border: 1px solid #d0d7de;
+      border-radius: 6px;
+      font: 12px/1.4 ui-monospace, Consolas, monospace;
+      resize: vertical;
+      color: #1f2328;
+      background: #f6f8fa;
+    }
+    .status {
+      margin-top: 8px;
+      font-size: 12px;
+      color: #57606a;
+      min-height: 16px;
+    }
+    .status.ok  { color: #1a7f37; }
+    .status.err { color: #cf222e; }
+    .shortcut-row {
+      display: flex;
+      gap: 6px;
+      margin-bottom: 6px;
+    }
+    .shortcut-row input {
+      flex: 1;
+      padding: 6px 8px;
+      border: 1px solid #d0d7de;
+      border-radius: 6px;
+      font: inherit;
+      color: #1f2328;
+      background: #fff;
+    }
+    .shortcut-row input:focus {
+      outline: 2px solid #2196f3;
+      outline-offset: -1px;
+    }
+  </style>
+</head>
+<body>
+  <div class="tabs">
+    <button class="tab active" data-tab="students">Список студентов</button>
+    <button class="tab" data-tab="settings">Настройки</button>
+  </div>
+
+  <div class="panel" id="panel-students">
+    <div class="row">
+      <button id="collect">Собрать</button>
+      <button id="copy" class="secondary" disabled>Копировать</button>
+    </div>
+
+    <textarea id="out" readonly placeholder="Нажмите «Собрать», чтобы получить список студентов"></textarea>
+
+    <div id="status" class="status"></div>
+  </div>
+
+  <div class="panel hidden" id="panel-settings">
+    <h2>Быстрый выбор типа занятия</h2>
+    <div id="shortcutsList"></div>
+
+    <div class="row">
+      <button id="addShortcut" class="secondary">+ Добавить</button>
+      <button id="resetShortcuts" class="secondary">Сбросить</button>
+    </div>
+
+    <h2>Функции на странице</h2>
+    <div class="row">
+      <button id="autoClose" class="secondary">Автозакрытие комментария: выкл</button>
+    </div>
+    <div class="row">
+      <button id="workHelper" class="secondary">Быстрый выбор: выкл</button>
+    </div>
+    <div class="row">
+      <button id="themeRequired" class="secondary">Тема обязательна: вкл</button>
+    </div>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
