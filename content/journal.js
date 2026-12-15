@@ -180,7 +180,11 @@
 
   // ---------- Подсчёт часов ----------
   function computeHoursFromJournalTable() {
-    const result = {total: 0, byType: {}, skippedTheme: 0, skippedNoHours: 0};
+    const result = {
+      total: 0, byType: {},
+      skippedTheme: 0, skippedNoHours: 0,
+      skippedThemeDates: [], skippedNoHoursDates: [],
+    };
     const journalTable = document.querySelector('[data-test-id="journal-table"]');
     if(!journalTable) return result;
 
@@ -214,17 +218,20 @@
 
       if(!hasHours || !lessonId) {
         result.skippedNoHours += 1;
+        result.skippedNoHoursDates.push(date);
         continue;
       }
 
       const hours = getLessonHours(lessonId);
       if(hours == null) {
         result.skippedNoHours += 1;
+        result.skippedNoHoursDates.push(date);
         continue;
       }
 
       if(OAT.settings.themeRequired && !isThemeFilled(lessonId)) {
         result.skippedTheme += hours;
+        result.skippedThemeDates.push(date);
         continue;
       }
 

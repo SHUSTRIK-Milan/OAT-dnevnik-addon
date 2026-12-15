@@ -1,11 +1,17 @@
-// content/hours.js — компактная пилюля часов + поповер с подробностями
+// content/hours.js — компактная пилюля часов + absolute-попап с подробностями
 (() => {
   const OAT = window.__oat;
-  if (!OAT || OAT.loaded['hours']) return;
+  if(!OAT || OAT.loaded['hours']) return;
 
   const BTN_CLASS = '__oat_hours_block';
+  const WRAP_CLASS = '__oat_hours_wrapper';
   const POPOVER_CLASS = '__oat_hours_popover';
   const POPOVER_ID = '__oat_hours_popover';
+
+  const TYPE_PALETTE = [
+    '#2F80ED', '#00BFA5', '#7C4DFF', '#FF6D00',
+    '#00C853', '#E91E63', '#0091EA', '#AA00FF',
+  ];
 
   let lastHoursKey = '';
   let isOpen = false;
@@ -14,10 +20,11 @@
 
   // ---------- Стили ----------
   function injectHoursStyles() {
-    if (document.getElementById('__oat_hours_style')) return;
+    if(document.getElementById('__oat_hours_style')) return;
     const style = document.createElement('style');
     style.id = '__oat_hours_style';
     style.textContent = `
+      /* Скрываем рекламный блок под хедером */
       .asyncJournalDayWeekBanner,
       .asyncJournalSubjectBanner,
       [data-test-id="journal-header"] > div > div:has(.asyncJournalDayWeekBanner),
@@ -26,6 +33,247 @@
       .UZsOm ~ .rVtWe .t4aup {
         display: none !important;
       }
+
+      /* Обёртка (containing block для поповера) */
+      .${WRAP_CLASS} {
+        position: relative;
+        display: inline-block;
+        vertical-align: middle;
+        margin-left: 12px;
+      }
+
+      /* Кнопка-пилюля */
+      .${BTN_CLASS} {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 7px 14px;
+        border-radius: 10px;
+        background: linear-gradient(135deg, #e3f0ff 0%, #cfe2ff 100%);
+        border: 1px solid #90b8e8;
+        font: 700 14px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
+        color: #0d47a1;
+        cursor: pointer;
+        white-space: nowrap;
+        box-shadow: 0 1px 3px rgba(33,150,243,.15);
+        transition: box-shadow .15s, transform .15s;
+      }
+      .${BTN_CLASS}:hover {
+        box-shadow: 0 3px 8px rgba(33,150,243,.25);
+      }
+      .${BTN_CLASS}:active {
+        transform: translateY(1px);
+      }
+      .${BTN_CLASS} .__oat_hours_badge {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        background: rgba(255,152,0,0.25);
+        border: 1px solid rgba(255,152,0,0.7);
+        color: #e65100;
+        font-size: 12px;
+        font-weight: 800;
+        line-height: 1;
+      }
+
+      /* Поповер */
+      .${POPOVER_CLASS} {
+        position: absolute;
+        top: calc(100% + 8px);
+        right: 0;        /* было: left: 0; */
+        z-index: 100;
+        min-width: 280px;
+        max-width: 380px;
+        background: #fff;
+        border: 1px solid #d0d7de;
+        border-radius: 12px;
+        box-shadow: 0 12px 32px rgba(0,0,0,.18), 0 2px 6px rgba(0,0,0,.08);
+        padding: 16px;
+        font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+        color: #1f2328;
+        box-sizing: border-box;
+      }
+      .${POPOVER_CLASS} .__oat_period_row {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 13px;
+        color: #57606a;
+        margin-bottom: 12px;
+      }
+      .${POPOVER_CLASS} input[type=date] {
+        padding: 3px 6px;
+        border: 1px solid #c7d0da;
+        border-radius: 5px;
+        font-size: 13px;
+        font-family: inherit;
+        color: #1f2328;
+        background: #fff;
+        width: auto;
+      }
+      .${POPOVER_CLASS} .__oat_clear_btn {
+        padding: 2px 7px;
+        border: 1px solid #c7d0da;
+        background: #fff;
+        border-radius: 5px;
+        font-size: 13px;
+        cursor: pointer;
+        color: #cf222e;
+        line-height: 1;
+        font-family: inherit;
+      }
+      .${POPOVER_CLASS} .__oat_total_card {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        padding: 10px 14px;
+        border-radius: 10px;
+        background: linear-gradient(135deg, #2F80ED 0%, #1976D2 100%);
+        color: #fff;
+        margin-bottom: 12px;
+        box-shadow: 0 2px 8px rgba(33,150,243,.25);
+      }
+      .${POPOVER_CLASS} .__oat_total_label {
+        font-size: 13px;
+        opacity: .85;
+      }
+      .${POPOVER_CLASS} .__oat_total_value {
+        font-size: 26px;
+        font-weight: 800;
+        line-height: 1;
+      }
+      .${POPOVER_CLASS} .__oat_types {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        margin-bottom: 12px;
+      }
+      .${POPOVER_CLASS} .__oat_type_row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        padding: 4px 8px;
+        border-radius: 6px;
+        background: #f6f8fa;
+        font-size: 13px;
+      }
+      .${POPOVER_CLASS} .__oat_type_name {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-weight: 600;
+        color: #1f2328;
+      }
+      .${POPOVER_CLASS} .__oat_type_dot {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        flex: 0 0 auto;
+      }
+      .${POPOVER_CLASS} .__oat_type_hours {
+        font-weight: 700;
+        color: #0d47a1;
+      }
+      .${POPOVER_CLASS} .__oat_skipped_card {
+        padding: 10px 12px;
+        border-radius: 8px;
+        background: rgba(255,152,0,0.12);
+        border-left: 3px solid #FF9800;
+      }
+      .${POPOVER_CLASS} .__oat_skipped_title {
+        font-size: 11px;
+        font-weight: 800;
+        color: #e65100;
+        text-transform: uppercase;
+        letter-spacing: .4px;
+        margin-bottom: 6px;
+      }
+      .${POPOVER_CLASS} .__oat_skipped_item + .__oat_skipped_item {
+        margin-top: 6px;
+        padding-top: 6px;
+        border-top: 1px dashed rgba(255,152,0,0.3);
+      }
+      .${POPOVER_CLASS} .__oat_skipped_row {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        font-size: 13px;
+        color: #1f2328;
+        padding: 2px 0;
+      }
+      .${POPOVER_CLASS} .__oat_skipped_val {
+        font-weight: 700;
+        color: #e65100;
+      }
+
+      /* Тоггл «Даты (N)» */
+      .${POPOVER_CLASS} .__oat_skipped_toggle {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        margin-top: 4px;
+        padding: 2px 6px;
+        background: transparent;
+        border: none;
+        border-radius: 4px;
+        font-size: 11px;
+        font-weight: 600;
+        color: #8c5a00;
+        cursor: pointer;
+        font-family: inherit;
+        line-height: 1.4;
+      }
+      .${POPOVER_CLASS} .__oat_skipped_toggle:hover {
+        color: #e65100;
+        background: rgba(255,152,0,0.12);
+      }
+      .${POPOVER_CLASS} .__oat_skipped_arrow {
+        display: inline-block;
+        font-size: 10px;
+        line-height: 1;
+      }
+
+      /* Раскрытый список дат (скроллится по высоте) */
+      .${POPOVER_CLASS} .__oat_skipped_dates {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        margin-top: 6px;
+        padding: 6px;
+        background: rgba(255,255,255,0.7);
+        border: 1px solid rgba(255,152,0,0.3);
+        border-radius: 6px;
+        max-height: 120px;
+        overflow-y: auto;
+        scrollbar-width: thin;
+      }
+      .${POPOVER_CLASS} .__oat_skipped_dates::-webkit-scrollbar {
+        width: 6px;
+      }
+      .${POPOVER_CLASS} .__oat_skipped_dates::-webkit-scrollbar-thumb {
+        background: rgba(255,152,0,0.5);
+        border-radius: 3px;
+      }
+      .${POPOVER_CLASS} .__oat_skipped_dates::-webkit-scrollbar-track {
+        background: transparent;
+      }
+      .${POPOVER_CLASS} .__oat_skipped_date_chip {
+        display: inline-block;
+        padding: 1px 6px;
+        background: rgba(255,152,0,0.25);
+        border: 1px solid rgba(255,152,0,0.5);
+        border-radius: 4px;
+        font-size: 11px;
+        font-weight: 600;
+        color: #8c5a00;
+        line-height: 1.4;
+        white-space: nowrap;
+      }
     `;
     (document.head || document.documentElement).appendChild(style);
   }
@@ -33,10 +281,10 @@
   function applyHeaderMargin() {
     const bc = document.querySelector('[data-test-id="breadcrumbs"]');
     const el = bc ? bc.parentElement : document.querySelector('.UZsOm');
-    if (!el) return;
-    if (el.style.marginBottom === '-15px') el.style.marginBottom = '';
-    if (el.style.position === 'relative') el.style.position = '';
-    if (el.style.zIndex === '20') el.style.zIndex = '';
+    if(!el) return;
+    if(el.style.marginBottom === '-15px') el.style.marginBottom = '';
+    if(el.style.position === 'relative') el.style.position = '';
+    if(el.style.zIndex === '20') el.style.zIndex = '';
   }
 
   // ---------- Данные ----------
@@ -53,13 +301,6 @@
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = BTN_CLASS;
-    btn.style.cssText =
-      'display:inline-flex;align-items:center;gap:6px;' +
-      'margin-left:12px;vertical-align:middle;' +
-      'padding:5px 10px;border-radius:8px;' +
-      'background:#eef4ff;border:1px solid #b6d4fb;' +
-      'font:600 13px/1.2 system-ui,-apple-system,"Segoe UI",sans-serif;' +
-      'color:#0d47a1;cursor:pointer;white-space:nowrap;';
     btn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -75,15 +316,11 @@
     label.textContent = `${data.total} ч`;
     btn.appendChild(label);
 
-    if (hasSkipped(data)) {
+    if(hasSkipped(data)) {
       const badge = document.createElement('span');
+      badge.className = '__oat_hours_badge';
       badge.textContent = '!';
       badge.title = 'Есть пропущенные занятия — нажмите для подробностей';
-      badge.style.cssText =
-        'display:inline-flex;align-items:center;justify-content:center;' +
-        'width:14px;height:14px;border-radius:50%;' +
-        'background:rgba(255,152,0,0.2);border:1px solid rgba(255,152,0,0.6);' +
-        'color:#e65100;font-size:10px;font-weight:700;line-height:1;';
       btn.appendChild(badge);
       btn.title = 'Есть пропущенные занятия — нажмите для подробностей';
     } else {
@@ -93,54 +330,25 @@
 
   // ---------- Поповер ----------
   function closePopover() {
-    if (popoverEl) {
+    if(popoverEl) {
       popoverEl.remove();
       popoverEl = null;
     }
     isOpen = false;
   }
 
-  function positionPopover() {
-    if (!popoverEl || !btnEl) return;
-    const r = btnEl.getBoundingClientRect();
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const popW = popoverEl.offsetWidth;
-    const popH = popoverEl.offsetHeight;
-
-    let left = r.left;
-    if (left + popW > vw - 8) left = Math.max(8, vw - popW - 8);
-    if (left < 8) left = 8;
-
-    let top = r.bottom + 6;
-    if (top + popH > vh - 8 && r.top - popH - 6 >= 8) {
-      top = r.top - popH - 6;
-    }
-
-    popoverEl.style.left = left + 'px';
-    popoverEl.style.top = top + 'px';
-  }
-
   function buildRangeRow() {
     const row = document.createElement('div');
-    row.className = '__oat_range_ctrl';
-    row.style.cssText =
-      'display:flex;align-items:center;gap:4px;font-size:12px;color:#57606a;' +
-      'margin-bottom:8px;';
+    row.className = '__oat_period_row';
     row.addEventListener('click', (e) => e.stopPropagation());
 
     const label = document.createElement('span');
     label.textContent = 'Период:';
-    label.style.cssText = 'font-size:12px;color:#57606a;margin-right:2px;';
 
     const fromInput = document.createElement('input');
     fromInput.type = 'date';
     fromInput.className = '__oat_range_from';
     fromInput.title = 'Начало периода (включительно)';
-    fromInput.style.cssText =
-      'padding:2px 5px;border:1px solid #c7d0da;border-radius:4px;' +
-      'font-size:12px;font-family:inherit;color:#1f2328;background:#fff;' +
-      'width:auto;';
     fromInput.value = OAT.settings.rangeFrom;
     fromInput.addEventListener('change', () => {
       OAT.settings.rangeFrom = fromInput.value;
@@ -151,13 +359,11 @@
 
     const dash = document.createElement('span');
     dash.textContent = '—';
-    dash.style.cssText = 'color:#57606a;';
 
     const toInput = document.createElement('input');
     toInput.type = 'date';
     toInput.className = '__oat_range_to';
     toInput.title = 'Конец периода (включительно)';
-    toInput.style.cssText = fromInput.style.cssText;
     toInput.value = OAT.settings.rangeTo;
     toInput.addEventListener('change', () => {
       OAT.settings.rangeTo = toInput.value;
@@ -168,12 +374,9 @@
 
     const clearBtn = document.createElement('button');
     clearBtn.type = 'button';
+    clearBtn.className = '__oat_clear_btn';
     clearBtn.textContent = '×';
     clearBtn.title = 'Сбросить период';
-    clearBtn.style.cssText =
-      'padding:1px 5px;border:1px solid #c7d0da;background:#fff;' +
-      'border-radius:4px;font-size:12px;cursor:pointer;color:#cf222e;' +
-      'line-height:1;font-family:inherit;';
     clearBtn.addEventListener('click', () => {
       OAT.settings.rangeFrom = '';
       OAT.settings.rangeTo = '';
@@ -186,137 +389,177 @@
     return row;
   }
 
+  function renderSkippedItem(label, value, dates) {
+    const wrap = document.createElement('div');
+    wrap.className = '__oat_skipped_item';
+
+    const row = document.createElement('div');
+    row.className = '__oat_skipped_row';
+    const t = document.createElement('span');
+    t.textContent = label;
+    const v = document.createElement('span');
+    v.className = '__oat_skipped_val';
+    v.textContent = value;
+    row.append(t, v);
+    wrap.appendChild(row);
+
+    if(Array.isArray(dates) && dates.length) {
+      // Тоггл «▸ Даты (N)»
+      const toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = '__oat_skipped_toggle';
+
+      const arrow = document.createElement('span');
+      arrow.className = '__oat_skipped_arrow';
+      arrow.textContent = '▸';
+      toggle.appendChild(arrow);
+
+      const toggleText = document.createElement('span');
+      toggleText.textContent = `Даты (${dates.length})`;
+      toggle.appendChild(toggleText);
+
+      // Раскрывающийся скроллируемый список
+      const datesBox = document.createElement('div');
+      datesBox.className = '__oat_skipped_dates';
+      datesBox.style.display = 'none';
+
+      for(const d of dates) {
+        const chip = document.createElement('span');
+        chip.className = '__oat_skipped_date_chip';
+        chip.textContent = d;
+        datesBox.appendChild(chip);
+      }
+
+      let expanded = false;
+      toggle.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        expanded = !expanded;
+        datesBox.style.display = expanded ? 'flex' : 'none';
+        arrow.textContent = expanded ? '▾' : '▸';
+        if(expanded) datesBox.scrollTop = 0;
+      });
+
+      wrap.appendChild(toggle);
+      wrap.appendChild(datesBox);
+    }
+
+    return wrap;
+  }
+
   function buildPopoverContent(data) {
     const root = document.createElement('div');
-    root.style.cssText = 'display:flex;flex-direction:column;gap:0;';
 
     // Период
     root.appendChild(buildRangeRow());
 
-    // Итог
-    const totalRow = document.createElement('div');
-    totalRow.style.cssText =
-      'display:flex;align-items:baseline;gap:6px;margin-bottom:6px;';
+    // Карточка «Всего»
+    const totalCard = document.createElement('div');
+    totalCard.className = '__oat_total_card';
     const totalLabel = document.createElement('span');
+    totalLabel.className = '__oat_total_label';
     totalLabel.textContent = 'Всего:';
-    totalLabel.style.cssText = 'font-size:12px;color:#57606a;';
     const totalValue = document.createElement('span');
+    totalValue.className = '__oat_total_value';
     totalValue.textContent = `${data.total} ч`;
-    totalValue.style.cssText =
-      'font-size:20px;font-weight:700;color:#0d47a1;line-height:1;';
-    totalRow.append(totalLabel, totalValue);
-    root.appendChild(totalRow);
+    totalCard.append(totalLabel, totalValue);
+    root.appendChild(totalCard);
 
     // Разбивка по типам
     const entries = Object.entries(data.byType)
       .sort((a, b) => a[0].localeCompare(b[0], 'ru'));
-    if (entries.length) {
+
+    if(entries.length) {
       const list = document.createElement('div');
-      list.style.cssText =
-        'display:flex;flex-direction:column;gap:2px;font-size:12px;color:#1f2328;';
-      for (const [type, hours] of entries) {
+      list.className = '__oat_types';
+      entries.forEach(([type, hours], idx) => {
         const row = document.createElement('div');
-        row.style.cssText = 'display:flex;justify-content:space-between;gap:12px;';
-        const t = document.createElement('span');
-        t.textContent = type;
-        const h = document.createElement('span');
-        h.textContent = `${hours} ч`;
-        h.style.cssText = 'color:#57606a;';
-        row.append(t, h);
+        row.className = '__oat_type_row';
+
+        const nameWrap = document.createElement('span');
+        nameWrap.className = '__oat_type_name';
+        const dot = document.createElement('span');
+        dot.className = '__oat_type_dot';
+        dot.style.background = TYPE_PALETTE[idx % TYPE_PALETTE.length];
+        const name = document.createElement('span');
+        name.textContent = type;
+        nameWrap.append(dot, name);
+
+        const hoursEl = document.createElement('span');
+        hoursEl.className = '__oat_type_hours';
+        hoursEl.textContent = `${hours} ч`;
+
+        row.append(nameWrap, hoursEl);
         list.appendChild(row);
-      }
+      });
       root.appendChild(list);
     }
 
     // Отдельный блок «Пропущено»
-    if (hasSkipped(data)) {
-      const sep = document.createElement('div');
-      sep.style.cssText =
-        'border-top:1px solid #eaeef2;margin:10px 0 8px;';
-      root.appendChild(sep);
+    if(hasSkipped(data)) {
+      const card = document.createElement('div');
+      card.className = '__oat_skipped_card';
 
       const title = document.createElement('div');
+      title.className = '__oat_skipped_title';
       title.textContent = 'Пропущено';
-      title.style.cssText =
-        'font-size:11px;font-weight:700;color:#57606a;' +
-        'text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;';
-      root.appendChild(title);
+      card.appendChild(title);
 
-      const list = document.createElement('div');
-      list.style.cssText =
-        'display:flex;flex-direction:column;gap:2px;font-size:12px;color:#1f2328;';
-
-      if (data.skippedTheme > 0) {
-        const row = document.createElement('div');
-        row.style.cssText = 'display:flex;justify-content:space-between;gap:12px;';
-        const t = document.createElement('span');
-        t.textContent = 'Без темы';
-        const h = document.createElement('span');
-        h.textContent = `${data.skippedTheme} ч`;
-        h.style.cssText = 'color:#57606a;';
-        row.append(t, h);
-        list.appendChild(row);
+      if(data.skippedTheme > 0) {
+        card.appendChild(renderSkippedItem(
+          'Без темы',
+          `${data.skippedTheme} ч`,
+          data.skippedThemeDates || []
+        ));
       }
 
-      if (data.skippedNoHours > 0) {
-        const row = document.createElement('div');
-        row.style.cssText = 'display:flex;justify-content:space-between;gap:12px;';
-        const t = document.createElement('span');
-        t.textContent = 'Без часов';
-        const h = document.createElement('span');
-        h.textContent = `${data.skippedNoHours} зан.`;
-        h.style.cssText = 'color:#57606a;';
-        row.append(t, h);
-        list.appendChild(row);
+      if(data.skippedNoHours > 0) {
+        card.appendChild(renderSkippedItem(
+          'Без часов',
+          `${data.skippedNoHours} зан.`,
+          data.skippedNoHoursDates || []
+        ));
       }
 
-      root.appendChild(list);
+      root.appendChild(card);
     }
 
     return root;
   }
 
   function updatePopover(data) {
-    if (!popoverEl) return;
-    const prevActive = document.activeElement;
-    const prevActiveClass = prevActive && prevActive.className || '';
+    if(!popoverEl) return;
+    const active = document.activeElement;
+    const activeClass = (active && active.className) || '';
 
     popoverEl.innerHTML = '';
     popoverEl.appendChild(buildPopoverContent(data));
-    positionPopover();
 
-    // Восстановить фокус на инпуте, если он был
-    if (prevActiveClass.includes('__oat_range_from')) {
+    // Восстановить фокус на инпуте периода, если он был
+    if(activeClass.includes('__oat_range_from')) {
       popoverEl.querySelector('.__oat_range_from')?.focus();
-    } else if (prevActiveClass.includes('__oat_range_to')) {
+    } else if(activeClass.includes('__oat_range_to')) {
       popoverEl.querySelector('.__oat_range_to')?.focus();
     }
   }
 
   function openPopover() {
-    if (isOpen) return;
+    if(isOpen) return;
     isOpen = true;
 
     popoverEl = document.createElement('div');
     popoverEl.id = POPOVER_ID;
     popoverEl.className = POPOVER_CLASS;
-    popoverEl.style.cssText =
-      'position:fixed;z-index:10000;' +
-      'min-width:240px;max-width:340px;' +
-      'background:#fff;border:1px solid #d0d7de;border-radius:10px;' +
-      'box-shadow:0 8px 24px rgba(0,0,0,.15);padding:12px;' +
-      'font:13px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;' +
-      'color:#1f2328;box-sizing:border-box;';
-
     popoverEl.addEventListener('click', (e) => e.stopPropagation());
 
-    document.body.appendChild(popoverEl);
+    const wrapper = btnEl && btnEl.parentElement;
+    (wrapper || document.body).appendChild(popoverEl);
     updatePopover(getHoursData());
   }
 
   function togglePopover(btn) {
     btnEl = btn;
-    if (isOpen) closePopover();
+    if(isOpen) closePopover();
     else openPopover();
   }
 
@@ -324,22 +567,39 @@
   function renderHoursBlock() {
     applyHeaderMargin();
 
+    // Если попап остался висеть без кнопки (React пересоздал шапку) — сбросим
+    if(isOpen && popoverEl && !popoverEl.isConnected) {
+      isOpen = false;
+      popoverEl = null;
+    }
+
     const header = document.querySelector('[data-test-id="journal-header"]');
-    if (!header) return;
+    if(!header) return;
 
     const anchor =
       header.querySelector('[data-test-id="new-post-for"]')?.parentElement ||
       header.querySelector('.Ntgtz');
-    if (!anchor) return;
+    if(!anchor) return;
 
-    // Кнопка
-    let btn = anchor.querySelector(':scope > .' + BTN_CLASS);
-    if (!btn) {
-      btn = createButton();
-      anchor.appendChild(btn);
-      btnEl = btn;
+    let wrapper = anchor.querySelector(':scope > .' + WRAP_CLASS);
+    if(!wrapper) {
+      wrapper = document.createElement('span');
+      wrapper.className = WRAP_CLASS;
+      anchor.appendChild(wrapper);
+      btnEl = createButton();
+      wrapper.appendChild(btnEl);
       lastHoursKey = '';
+    } else {
+      let btn = wrapper.querySelector(':scope > .' + BTN_CLASS);
+      if(!btn) {
+        btn = createButton();
+        wrapper.appendChild(btn);
+      }
+      btnEl = btn;
     }
+
+    const btn = btnEl;
+    if(!btn) return;
 
     const data = getHoursData();
     const key = JSON.stringify({
@@ -347,35 +607,33 @@
       byType: data.byType,
       skippedTheme: data.skippedTheme,
       skippedNoHours: data.skippedNoHours,
+      skippedThemeDates: data.skippedThemeDates || [],
+      skippedNoHoursDates: data.skippedNoHoursDates || [],
       from: OAT.settings.rangeFrom,
       to: OAT.settings.rangeTo,
     });
 
-    if (key !== lastHoursKey) {
+    if(key !== lastHoursKey) {
       lastHoursKey = key;
       updateButton(btn, data);
-      if (isOpen) updatePopover(data);
+      if(isOpen) updatePopover(data);
     }
   }
 
   // ---------- Установка / удаление ----------
   function onDocClick(e) {
-    if (!isOpen) return;
-    if (popoverEl && popoverEl.contains(e.target)) return;
-    if (btnEl && btnEl.contains(e.target)) return;
+    if(!isOpen) return;
+    if(popoverEl && popoverEl.contains(e.target)) return;
+    if(e.target.closest && e.target.closest('.' + BTN_CLASS)) return;
     closePopover();
   }
 
   function onDocKeyDown(e) {
-    if (isOpen && e.key === 'Escape') closePopover();
-  }
-
-  function onResizeScroll() {
-    if (isOpen) positionPopover();
+    if(isOpen && e.key === 'Escape') closePopover();
   }
 
   function installHoursBlock() {
-    if (window.__oatHoursBlockInstalled) return;
+    if(window.__oatHoursBlockInstalled) return;
     window.__oatHoursBlockInstalled = true;
 
     injectHoursStyles();
@@ -384,30 +642,27 @@
     const schedule = () => {
       clearTimeout(timer);
       timer = setTimeout(() => {
-        try { renderHoursBlock(); } catch (e) { console.error('[OAT hours]', e); }
+        try {renderHoursBlock();} catch(e) {console.error('[OAT hours]', e);}
       }, 250);
     };
     window.__oatHoursBlockRebuild = schedule;
 
     const observer = new MutationObserver(schedule);
-    observer.observe(document.documentElement, { childList: true, subtree: true });
+    observer.observe(document.documentElement, {childList: true, subtree: true});
 
     document.addEventListener('click', onDocClick, true);
     document.addEventListener('keydown', onDocKeyDown, true);
-    window.addEventListener('resize', onResizeScroll);
-    window.addEventListener('scroll', onResizeScroll, true);
 
     window.__oatHoursBlockCleanup = () => {
       observer.disconnect();
       clearTimeout(timer);
       document.removeEventListener('click', onDocClick, true);
       document.removeEventListener('keydown', onDocKeyDown, true);
-      window.removeEventListener('resize', onResizeScroll);
-      window.removeEventListener('scroll', onResizeScroll, true);
       closePopover();
+      document.querySelectorAll('.' + WRAP_CLASS).forEach(w => w.remove());
       document.querySelectorAll('.' + BTN_CLASS).forEach(b => b.remove());
       const st = document.getElementById('__oat_hours_style');
-      if (st) st.remove();
+      if(st) st.remove();
       window.__oatHoursBlockRebuild = null;
     };
 
@@ -415,7 +670,7 @@
   }
 
   function uninstallHoursBlock() {
-    if (window.__oatHoursBlockCleanup) {
+    if(window.__oatHoursBlockCleanup) {
       window.__oatHoursBlockCleanup();
       window.__oatHoursBlockCleanup = null;
     }
@@ -427,11 +682,11 @@
     uninstall: uninstallHoursBlock,
     isInstalled: () => !!window.__oatHoursBlockInstalled,
     onStorageChange: () => {
-      if (window.__oatHoursBlockRebuild) window.__oatHoursBlockRebuild();
+      if(window.__oatHoursBlockRebuild) window.__oatHoursBlockRebuild();
     },
   });
 
-  window.__oatInstallHoursBlock     = installHoursBlock;
-  window.__oatUninstallHoursBlock   = uninstallHoursBlock;
+  window.__oatInstallHoursBlock = installHoursBlock;
+  window.__oatUninstallHoursBlock = uninstallHoursBlock;
   window.__oatIsHoursBlockInstalled = () => !!window.__oatHoursBlockInstalled;
 })();
