@@ -79,6 +79,11 @@
     const style = document.createElement('style');
     style.id = '__oat_hours_style';
     style.textContent = `
+    /* Скрываем рекламный блок под хедером.
+       Основной селектор — семантический класс .asyncJournalDayWeekBanner,
+       остальные — фолбэк на хэши. */
+    .asyncJournalDayWeekBanner,
+    [data-test-id="journal-header"] > div > div:has(.asyncJournalDayWeekBanner),
     .UZsOm ~ .rVtWe,
     .UZsOm ~ .rVtWe .t4aup {
       display: none !important;
@@ -88,9 +93,13 @@
   }
 
   function applyHeaderMargin() {
-    const el = document.querySelector('.UZsOm');
+    // Стабильный поиск: контейнер `.UZsOm` — родитель `[data-test-id="breadcrumbs"]`.
+    // Если он есть — берём его; иначе фолбэк на хэш.
+    const bc = document.querySelector('[data-test-id="breadcrumbs"]');
+    const el = bc ? bc.parentElement : document.querySelector('.UZsOm');
     if(!el) return;
-    // убираем старый костыль с отрицательным отступом
+
+    // Убираем старый костыль с отрицательным отступом (если он был из прошлых версий).
     if(el.style.marginBottom === '-15px') el.style.marginBottom = '';
     if(el.style.position === 'relative') el.style.position = '';
     if(el.style.zIndex === '20') el.style.zIndex = '';
@@ -104,8 +113,8 @@
     if(!header) return;
 
     const anchor =
-      header.querySelector('.Ntgtz') ||
-      header.querySelector('[data-test-id="new-post-for"]')?.parentElement;
+      header.querySelector('[data-test-id="new-post-for"]')?.parentElement ||
+      header.querySelector('.Ntgtz');
     if(!anchor) return;
 
     const {total, byType, skippedTheme, skippedNoHours} =
