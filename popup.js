@@ -13,9 +13,14 @@ const panels = {
 };
 
 const DEFAULT_SHORTCUTS = ['ОТВ', 'УР', 'ЛЗ', 'ПРК', 'ЛЕК'];
+const DEFAULT_THEME_FORMAT = '[{тип}] {тема}';
+const DEFAULT_THEME_FORMAT_ENABLED = true;
+
 const shortcutsList = document.getElementById('shortcutsList');
 const addShortcutBtn = document.getElementById('addShortcut');
 const resetShortcutsBtn = document.getElementById('resetShortcuts');
+const themeFormatEnabledBtn = document.getElementById('themeFormatEnabled');
+const themeFormatInput = document.getElementById('themeFormatInput');
 
 let shortcuts = [...DEFAULT_SHORTCUTS];
 
@@ -87,7 +92,7 @@ copyBtn.addEventListener('click', async () => {
   }
 });
 
-// ---------- Shortcuts (настройки) ----------
+// ---------- Shortcuts ----------
 
 function loadShortcuts() {
   return new Promise((resolve) => {
@@ -151,6 +156,47 @@ resetShortcutsBtn.addEventListener('click', () => {
 });
 
 loadShortcuts().then(renderShortcuts);
+
+// ---------- Формат темы ----------
+
+function loadThemeFormat() {
+  return new Promise((resolve) => {
+    chrome.storage.local.get({
+      oatThemeFormat: DEFAULT_THEME_FORMAT,
+      oatThemeFormatEnabled: DEFAULT_THEME_FORMAT_ENABLED,
+    }, (res) => {
+      resolve({
+        format: res.oatThemeFormat || DEFAULT_THEME_FORMAT,
+        enabled: res.oatThemeFormatEnabled !== false,
+      });
+    });
+  });
+}
+
+function updateThemeFormatUI(format, enabled) {
+  themeFormatInput.value = format;
+  themeFormatInput.disabled = !enabled;
+  themeFormatEnabledBtn.textContent = enabled ? 'Формат темы: вкл' : 'Формат темы: выкл';
+  themeFormatEnabledBtn.classList.toggle('active', enabled);
+}
+
+let themeFormatSaveTimer = null;
+themeFormatInput.addEventListener('input', () => {
+  clearTimeout(themeFormatSaveTimer);
+  themeFormatSaveTimer = setTimeout(() => {
+    const val = themeFormatInput.value.trim() || DEFAULT_THEME_FORMAT;
+    chrome.storage.local.set({ oatThemeFormat: val });
+  }, 300);
+});
+
+themeFormatEnabledBtn.addEventListener('click', async () => {
+  const cur = await loadThemeFormat();
+  const next = !cur.enabled;
+  chrome.storage.local.set({ oatThemeFormatEnabled: next });
+  updateThemeFormatUI(cur.format, next);
+});
+
+loadThemeFormat().then(({ format, enabled }) => updateThemeFormatUI(format, enabled));
 
 // ---------- Проверка / установка / удаление ----------
 
@@ -216,6 +262,11 @@ function updateWorkHelperUI(on) {
   workHelperBtn.classList.toggle('active', on);
 }
 
+function updateThemeRequiredUI(on) {
+  themeRequiredBtn.textContent = on ? 'Тема обязательна: вкл' : 'Тема обязательна: выкл';
+  themeRequiredBtn.classList.toggle('active', on);
+}
+
 // ---------- Инициализация при открытии popup ----------
 
 (async () => {
@@ -224,6 +275,10 @@ function updateWorkHelperUI(on) {
     updateAutoCloseUI(await isAutoCloseInstalled(tab.id));
     updateWorkHelperUI(await isWorkHelperInstalled(tab.id));
   } catch { /* ignore */ }
+
+  chrome.storage.local.get({ oatThemeRequired: true }, (res) => {
+    updateThemeRequiredUI(res.oatThemeRequired !== false);
+  });
 })();
 
 // ---------- Тумблеры ----------
@@ -256,28 +311,10 @@ workHelperBtn.addEventListener('click', async () => {
   }
 });
 
-// ---------- Тема обязательна ----------
-
-const DEFAULT_THEME_REQUIRED = true;
-
-function getThemeRequired() {
-  return new Promise((resolve) => {
-    chrome.storage.local.get({ oatThemeRequired: DEFAULT_THEME_REQUIRED }, (res) => {
-      resolve(!!res.oatThemeRequired);
-    });
-  });
-}
-
-function updateThemeRequiredUI(on) {
-  themeRequiredBtn.textContent = on ? 'Тема обязательна: вкл' : 'Тема обязательна: выкл';
-  themeRequiredBtn.classList.toggle('active', on);
-}
-
 themeRequiredBtn.addEventListener('click', async () => {
-  const current = await getThemeRequired();
-  const next = !current;
-  chrome.storage.local.set({ oatThemeRequired: next });
-  updateThemeRequiredUI(next);
+  chrome.storage.local.get({ oatThemeRequired: true }, (res) => {
+    const next = res.oatThemeRequired === false;
+    chrome.storage.local.set({ oatThemeRequired: next });
+    updateThemeRequiredUI(next);
+  });
 });
-
-getThemeRequired().then(updateThemeRequiredUI);

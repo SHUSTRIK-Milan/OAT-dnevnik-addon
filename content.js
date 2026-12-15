@@ -3,6 +3,33 @@
   if (window.__oatContentLoaded) return;
   window.__oatContentLoaded = true;
 
+  // ===== Глобальные настройки (из storage) =====
+  let __oatShortcuts = ['ОТВ', 'УР', 'ЛЗ', 'ПРК', 'ЛЕК'];
+  let __oatThemeFormat = '[{тип}] {тема}';
+  let __oatThemeFormatEnabled = true;
+  let __oatThemeRequired = true;
+
+  function loadSettings() {
+    return new Promise((resolve) => {
+      try {
+        chrome.storage.local.get({
+          oatShortcuts: ['ОТВ', 'УР', 'ЛЗ', 'ПРК', 'ЛЕК'],
+          oatThemeFormat: '[{тип}] {тема}',
+          oatThemeFormatEnabled: true,
+          oatThemeRequired: true,
+        }, (res) => {
+          __oatShortcuts = (res.oatShortcuts || []).map(s => String(s || '').trim()).filter(Boolean);
+          __oatThemeFormat = res.oatThemeFormat || '[{тип}] {тема}';
+          __oatThemeFormatEnabled = !!res.oatThemeFormatEnabled;
+          __oatThemeRequired = !!res.oatThemeRequired;
+          resolve();
+        });
+      } catch {
+        resolve();
+      }
+    });
+  }
+
   // ===== Автозакрытие комментария =====
   function installAutoClose() {
     if (window.__commentPopupAutoCloseInstalled) return;
@@ -70,7 +97,7 @@
     window.__commentPopupAutoCloseInstalled = false;
   }
 
-  // ===== Пункт 3: префикс типа в теме =====
+  // ===== Пункт 3: формат темы =====
   const MONTHS_RU = {
     'января': 1, 'февраля': 2, 'марта': 3, 'апреля': 4,
     'мая': 5, 'июня': 6, 'июля': 7, 'августа': 8,
@@ -92,7 +119,6 @@
       const dateEl = row.querySelector('[data-test-id^="planning_lesson_date_"]');
       if (dateEl && dateEl.textContent.trim() === isoDate) return id;
     }
-    // fallback — колонки журнала по DD.MM
     const short = isoDate.slice(0, 5);
     const cols = document.querySelectorAll('[data-test-id^="lesson_date_"]');
     for (const col of cols) {
@@ -133,8 +159,36 @@
     });
   }
 
+  function escapeRegex(s) {
+    return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  // Убираем старый префикс/суффикс вида [XXX], | XXX, — XXX, - XXX, : XXX
+  function stripOldPrefix(theme) {
+    let res = (theme || '').trim();
+    if (!res) return '';
+    const codes = __oatShortcuts.filter(Boolean).map(escapeRegex);
+    if (!codes.length) return res;
+    const alt = codes.join('|');
+    res = res.replace(new RegExp('^\\s*\\[\\s*(?:' + alt + ')\\s*\\]\\s*', 'i'), '');
+    res = res.replace(new RegExp('\\s*[|—\\-:]\\s*(?:' + alt + ')\\s*$', 'i'), '');
+    return res.trim();
+  }
+
+  function formatTheme(theme, code) {
+    const tpl = (__oatThemeFormat || '').trim() || '[{тип}] {тема}';
+    let out = tpl
+      .replace(/\{тип\}|\{type\}/gi, code)
+      .replace(/\{тема\}|\{theme\}/gi, theme);
+    // подчистка: ведущие и замыкающие разделители и пробелы
+    out = out.replace(/^[\s|—\-:]+/, '').replace(/[\s|—\-:]+$/, '');
+    out = out.replace(/\s{2,}/g, ' ').trim();
+    return out;
+  }
+
   async function applyThemePrefix(lessonId, code) {
-    // Если textarea уже открыта — используем её
+    if (!__oatThemeFormatEnabled) return false;
+
     let ta = document.querySelector(`textarea[data-test-id="lesson_title_editor_${lessonId}"]`);
 
     if (!ta) {
@@ -148,8 +202,8 @@
     }
 
     const current = ta.value || '';
-    const clean = current.replace(/^\s*\[[^\]]+\]\s*/, '').trim();
-    const newVal = `[${code}]` + (clean ? ' ' + clean : '');
+    const cleanTheme = stripOldPrefix(current);
+    const newVal = formatTheme(cleanTheme, code);
 
     const setter = Object.getOwnPropertyDescriptor(
       window.HTMLTextAreaElement.prototype, 'value'
@@ -161,7 +215,6 @@
 
     await sleep(30);
 
-    // Кнопка сохранения — следующий элемент после textarea (div с svg ↵)
     const saveBtn = ta.nextElementSibling;
     if (saveBtn) {
       saveBtn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
@@ -170,7 +223,6 @@
       return true;
     }
 
-    // fallback — Enter
     ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
     ta.dispatchEvent(new KeyboardEvent('keypress', { key: 'Enter', code: 'Enter', bubbles: true }));
     ta.dispatchEvent(new KeyboardEvent('keyup',   { key: 'Enter', code: 'Enter', bubbles: true }));
@@ -188,12 +240,9 @@
     });
   }
 
-    // ===== Быстрый выбор вида работы =====
+  // ===== Быстрый выбор вида работы =====
   function installWorkHelper() {
     if (window.__workHelperInstalled) return;
-
-    const DEFAULT_SHORTCUTS = ['ОТВ', 'УР', 'ЛЗ', 'ПРК', 'ЛЕК'];
-    let shortcuts = [...DEFAULT_SHORTCUTS];
 
     const MODAL_SELECTOR = '#journal_modal';
     const observers = [];
@@ -255,7 +304,7 @@
       label.style.cssText = 'font-size:12px;color:#6c7a89;margin-right:4px;';
       bar.appendChild(label);
 
-      for (const code of shortcuts) {
+      for (const code of __oatShortcuts) {
         if (!code) continue;
         const b = document.createElement('button');
         b.type = 'button';
@@ -290,30 +339,7 @@
       const popup = document.querySelector('[data-test-id="work-popup"]');
       if (popup) addBar(popup);
     };
-
-    const applyShortcuts = (arr) => {
-      const list = Array.isArray(arr) ? arr : DEFAULT_SHORTCUTS;
-      shortcuts = list.map(s => String(s || '').trim()).filter(Boolean);
-      rebuildBars();
-    };
-
-    // Загружаем сохранённые шорткаты
-    try {
-      if (chrome?.storage?.local) {
-        chrome.storage.local.get({ oatShortcuts: DEFAULT_SHORTCUTS }, (res) => {
-          applyShortcuts(res.oatShortcuts);
-        });
-      }
-    } catch {}
-
-    // Реагируем на изменения из popup
-    const onStorageChanged = (changes, area) => {
-      if (area !== 'local' || !changes.oatShortcuts) return;
-      applyShortcuts(changes.oatShortcuts.newValue);
-    };
-    try {
-      chrome?.storage?.onChanged?.addListener(onStorageChanged);
-    } catch {}
+    window.__workHelperRebuildBars = rebuildBars;
 
     const scan = () => {
       const popup = document.querySelector('[data-test-id="work-popup"]');
@@ -343,9 +369,7 @@
       observers.forEach(o => o.disconnect());
       observers.length = 0;
       document.querySelectorAll('.__work_helper_bar').forEach(b => b.remove());
-      try {
-        chrome?.storage?.onChanged?.removeListener(onStorageChanged);
-      } catch {}
+      window.__workHelperRebuildBars = null;
     };
     window.__workHelperInstalled = true;
   }
@@ -361,7 +385,6 @@
   // ===== Подсчёт часов (пункты 1 + 2) =====
   const HOURS_BLOCK_CLASS = '__oat_hours_block';
   let __oatLastHoursKey = '';
-  let __oatThemeRequired = true;
 
   function normDate(str) {
     const m = (str || '').match(/(\d{1,2})\.(\d{1,2})/);
@@ -388,7 +411,6 @@
     return Number.isFinite(n) && n > 0 ? n : null;
   }
 
-  // Даты колонок из первой строки thead — из текста .kQNgd (универсально: <a> или <span>)
   function getColumnDates(thead) {
     const trs = thead.querySelectorAll('tr');
     if (trs.length < 2) return [];
@@ -402,7 +424,6 @@
     return result;
   }
 
-  // Типы колонок из второй строки thead
   function getColumnTypes(thead) {
     const trs = thead.querySelectorAll('tr');
     if (trs.length < 2) return [];
@@ -416,7 +437,6 @@
     return result;
   }
 
-  // Plan-строки: дата -> очередь { id }
   function collectPlanRowsByDate() {
     const map = new Map();
     const rows = document.querySelectorAll('[data-test-id^="lesson_planning_row_"]');
@@ -425,7 +445,6 @@
       const id = tid.replace('lesson_planning_row_', '');
       if (!id) continue;
 
-      // Дата: сначала planning_lesson_date_*, иначе td.SV2Hi (второй td)
       const pld = row.querySelector('[data-test-id^="planning_lesson_date_"]');
       const dateCell = pld || row.querySelector('td.SV2Hi') || row.children[1];
       const date = normDate(dateCell?.textContent || '');
@@ -546,24 +565,7 @@
         try { renderHoursBlock(); } catch (e) { console.error('[OAT hours]', e); }
       }, 250);
     };
-
-    try {
-      if (chrome?.storage?.local) {
-        chrome.storage.local.get({ oatThemeRequired: true }, (res) => {
-          __oatThemeRequired = !!res.oatThemeRequired;
-          schedule();
-        });
-      }
-    } catch {}
-
-    const onStorageChanged = (changes, area) => {
-      if (area !== 'local' || !changes.oatThemeRequired) return;
-      __oatThemeRequired = !!changes.oatThemeRequired.newValue;
-      schedule();
-    };
-    try {
-      chrome?.storage?.onChanged?.addListener(onStorageChanged);
-    } catch {}
+    window.__oatHoursBlockRebuild = schedule;
 
     const observer = new MutationObserver(schedule);
     observer.observe(document.documentElement, { childList: true, subtree: true });
@@ -572,9 +574,7 @@
       observer.disconnect();
       clearTimeout(timer);
       document.querySelectorAll('.' + HOURS_BLOCK_CLASS).forEach(b => b.remove());
-      try {
-        chrome?.storage?.onChanged?.removeListener(onStorageChanged);
-      } catch {}
+      window.__oatHoursBlockRebuild = null;
     };
 
     schedule();
@@ -586,6 +586,36 @@
       window.__oatHoursBlockCleanup = null;
     }
     window.__oatHoursBlockInstalled = false;
+  }
+
+  // ===== Реакция на изменение настроек в storage =====
+  function installStorageListener() {
+    try {
+      chrome.storage.onChanged.addListener((changes, area) => {
+        if (area !== 'local') return;
+        let dirty = false;
+        if (changes.oatShortcuts) {
+          __oatShortcuts = (changes.oatShortcuts.newValue || [])
+            .map(s => String(s || '').trim()).filter(Boolean);
+          dirty = true;
+        }
+        if (changes.oatThemeFormat) {
+          __oatThemeFormat = changes.oatThemeFormat.newValue || '[{тип}] {тема}';
+          dirty = true;
+        }
+        if (changes.oatThemeFormatEnabled) {
+          __oatThemeFormatEnabled = !!changes.oatThemeFormatEnabled.newValue;
+          dirty = true;
+        }
+        if (changes.oatThemeRequired) {
+          __oatThemeRequired = !!changes.oatThemeRequired.newValue;
+          dirty = true;
+        }
+        if (!dirty) return;
+        if (window.__workHelperRebuildBars) window.__workHelperRebuildBars();
+        if (window.__oatHoursBlockRebuild) window.__oatHoursBlockRebuild();
+      });
+    } catch {}
   }
 
   // Экспортируем для вызова из popup
@@ -601,8 +631,11 @@
   window.__oatUninstallHoursBlock   = uninstallHoursBlock;
   window.__oatIsHoursBlockInstalled = () => !!window.__oatHoursBlockInstalled;
 
-  // Автозапуск
-  installAutoClose();
-  installWorkHelper();
-  installHoursBlock();
+  // Запуск после загрузки настроек
+  loadSettings().then(() => {
+    installAutoClose();
+    installWorkHelper();
+    installHoursBlock();
+    installStorageListener();
+  });
 })();
