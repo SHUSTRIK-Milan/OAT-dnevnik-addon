@@ -6,6 +6,7 @@ export const DEFAULT_THEME_REQUIRED = true;
 export const DEFAULT_FAVORITE_GROUPS = [];
 export const DEFAULT_AUTO_SCROLL_FAVORITES = true;
 export const DEFAULT_COUNT_COVERED_N = true;
+export const DEFAULT_COUNTED_TYPES = [];
 
 export const CONTENT_FILES = [
   'content/core.js',

@@ -1,4 +1,4 @@
-// content/badges.js — бейджи посещаемости + 💀 отчисленных
+// content/badges.js — бейджи посещаемости + 💀 отчисленных + проценты по типам
 (() => {
   const OAT = window.__oat;
   if(!OAT || OAT.loaded['badges']) return;
@@ -116,6 +116,9 @@
     const counted = OAT.journal.getCountedColumnsForMarks();
     if(!counted) return;
 
+    const thead = journalTable.querySelector('thead');
+    const types = thead ? OAT.journal.getColumnTypes(thead) : [];
+
     const totalCounted = counted.filter(Boolean).length;
     if(totalCounted === 0) {
       document.querySelectorAll('.__oat_absence_badge').forEach(b => b.remove());
@@ -149,6 +152,8 @@
     const badgesData = [];
     const stateKey = [];
 
+    const countedSet = new Set(OAT.settings.countedTypes || []);
+
     for(const row of rows) {
       const personCell = row.querySelector('div[data-test-id^="person_"]');
       if(!personCell) continue;
@@ -163,13 +168,39 @@
 
       let nCount = 0;
       let hasGrey = false;
+
+      // Статистика по типам с подсчётом: { "ОТВ": { x, y }, ... }
+      const typeStats = {};
+
       for(let i = 0; i < markCells.length; i++) {
         const cell = markCells[i];
         if(isGreyCell(cell)) hasGrey = true;
+
+        // --- Н-ки (без изменений) ---
         if(i < counted.length && counted[i] && isAbsentCell(cell)) {
           const skipCovered = !OAT.settings.countCoveredN && cellHasPositiveMark(cell);
           if(!skipCovered) nCount++;
         }
+
+        // --- Проценты по типам (только counted-столбцы и типы из countedSet) ---
+        if(i < counted.length && counted[i] && i < types.length) {
+          const type = types[i];
+          if(type && countedSet.has(type)) {
+            if(!typeStats[type]) typeStats[type] = {x: 0, y: 0};
+            typeStats[type].x++;
+            if(cellHasPositiveMark(cell)) typeStats[type].y++;
+          }
+        }
+      }
+
+      // Строки для тултипа: "ОТВ: 66%"
+      const percentLines = [];
+      const percentKeyParts = [];
+      for(const [type, stat] of Object.entries(typeStats)) {
+        if(stat.x === 0) continue;
+        const z = Math.round((stat.y / stat.x) * 100);
+        percentLines.push(`${type}: ${z}%`);
+        percentKeyParts.push(`${type}:${z}`);
       }
 
       let finalCell = row.querySelector('td[data-test-id*="final"], td[data-test-id*="summary"]');
@@ -184,7 +215,6 @@
       const isExpelled = canDetectExpelled && finalIsGrey;
 
       // Переведён: итоговая белая (учится), но часть работ серая
-      // (занятия до перевода / у другого препода).
       const isTransferred = canDetectExpelled && !isExpelled && hasGrey;
 
       const percent = Math.max(
@@ -193,16 +223,16 @@
       );
 
       stateKey.push(
-        `${studentId}:${nCount}:${percent}:${isExpelled ? 1 : 0}:${isTransferred ? 1 : 0}`
+        `${studentId}:${nCount}:${percent}:${isExpelled ? 1 : 0}:${isTransferred ? 1 : 0}:${percentKeyParts.join(',')}`
       );
-      badgesData.push({personCell, nCount, percent, isExpelled, isTransferred});
+      badgesData.push({personCell, nCount, percent, isExpelled, isTransferred, percentLines});
     }
 
     const key = stateKey.join('|');
     if(key === lastBadgesKey) return;
     lastBadgesKey = key;
 
-    for(const {personCell, nCount, percent, isExpelled, isTransferred} of badgesData) {
+    for(const {personCell, nCount, percent, isExpelled, isTransferred, percentLines} of badgesData) {
       // ---- Основной бейдж (процент или 💀) ----
       let badge = personCell.querySelector('.__oat_absence_badge');
       if(!badge) {
@@ -212,7 +242,7 @@
           'display:inline-flex !important;' +
           'align-items:center !important;' +
           'justify-content:center !important;' +
-          'position:relative !important;' + 
+          'position:relative !important;' +
           'flex:0 0 auto !important;' +
           'width:44px !important;' +
           'min-width:44px !important;' +
@@ -260,11 +290,15 @@
         badge.textContent = `${percent}%`;
         const maxNFor50 = Math.floor(totalCounted * 0.5);
         const needFix = Math.max(0, nCount - maxNFor50);
-        badge.title = `Кол-во Н: ${nCount}` +
-          (needFix > 0 ? `\nНужно исправить Н: ${needFix}` : '');
+
+        let title = `Кол-во Н: ${nCount}`;
+        if(needFix > 0) title += `\nНужно исправить Н: ${needFix}`;
+        if(percentLines.length > 0) {
+          title += '\n' + percentLines.join('\n');
+        }
+        badge.title = title;
       }
 
-      // ---- Маленький значок ⇄ для переведённых ----
       // ---- Маленький значок ⇄ для переведённых (в углу бейджа, вне потока) ----
       let transferIcon = personCell.querySelector('.__oat_transferred_icon');
       if(isTransferred) {
@@ -303,7 +337,7 @@
 
           transferIcon.addEventListener('click', (e) => e.stopPropagation());
 
-          // ВАЖНО: теперь значок — ребёнок badge, а не сосед.
+          // ВАЖНО: значок — ребёнок badge, а не сосед.
           // Он абсолютный → из потока выпадает → бейдж и % не сдвигаются.
           badge.appendChild(transferIcon);
         }

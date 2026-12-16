@@ -154,14 +154,16 @@
 
     .shortcut-row {
       display: flex;
+      align-items: center;
       gap: 6px;
       margin-bottom: 6px;
     }
 
-    .shortcut-row input,
+    .shortcut-row input[type="text"],
     .text-input {
-      flex: 1;
-      width: 100%;
+      flex: 1 1 auto;
+      min-width: 0;
+      width: auto;
       padding: 6px 8px;
       border: 1px solid #d0d7de;
       border-radius: 6px;
@@ -170,7 +172,7 @@
       background: #fff;
     }
 
-    .shortcut-row input:focus,
+    .shortcut-row input[type="text"]:focus,
     .text-input:focus {
       outline: 2px solid #2196f3;
       outline-offset: -1px;
@@ -195,6 +197,66 @@
       font-family: ui-monospace, Consolas, monospace;
       font-size: 11px;
     }
+
+    .shortcut-header {
+      display: flex;
+      justify-content: flex-end;
+      padding-right: 32px;
+      /* примерно под ширину кнопки удаления */
+      font-size: 11px;
+      color: #57606a;
+      margin-bottom: 4px;
+    }
+
+    .shortcut-row input[type="checkbox"] {
+      flex: 0 0 auto;
+      margin: 0 4px;
+      cursor: pointer;
+    }
+
+    .shortcut-row input[type="checkbox"] {
+      flex: 0 0 16px;
+      width: 16px;
+      height: 16px;
+      margin: 0;
+      padding: 0;
+      border: none;
+      background: transparent;
+      cursor: pointer;
+    }
+
+    #shortcutsList .icon-btn {
+      flex: 0 0 28px;
+      width: 28px;
+      padding: 4px 0;
+      text-align: center;
+    }
+
+    .shortcut-header {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 4px;
+      font-size: 11px;
+      color: #57606a;
+    }
+
+    .shortcut-header::before {
+      content: "";
+      flex: 1 1 auto;
+    }
+
+    .shortcut-header-label {
+      flex: 0 0 16px;
+      text-align: center;
+      white-space: nowrap;
+      overflow: visible;
+    }
+
+    .shortcut-header::after {
+      content: "";
+      flex: 0 0 28px;
+    }
   </style>
 </head>
 
@@ -217,6 +279,9 @@
 
   <div class="panel hidden" id="panel-settings">
     <h2>Быстрый выбор типа занятия</h2>
+    <div class="shortcut-header">
+      <span class="shortcut-header-label">Подсчёт</span>
+    </div>
     <div id="shortcutsList"></div>
 
     <div class="row">
