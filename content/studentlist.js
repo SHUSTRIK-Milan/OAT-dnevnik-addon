@@ -1,5 +1,5 @@
 // content/studentlist.js — кнопка «Список» в шапке таблицы (у надписи «ФИО»)
-// с hover-поповером: собрать/скопировать список студентов.
+// Попап открывается по клику и закрывается только по клику вне попапа.
 (() => {
   const OAT = window.__oat;
   if (!OAT || OAT.loaded['studentlist']) return;
@@ -8,9 +8,6 @@
   const POP_CLASS = '__oat_studentlist_pop';
 
   let popEl = null;
-  let closeTimer = null;
-  let openTimer = null;
-  let pinned = false;
   let fullNames = true;
 
   const FULL_NAMES_KEY = 'oatStudentListFullNames';
@@ -228,8 +225,6 @@
     // Автосбор при открытии
     doCollect();
 
-    pop.addEventListener('mouseenter', () => clearTimeout(closeTimer));
-    pop.addEventListener('mouseleave', scheduleClose);
     pop.addEventListener('click', (e) => e.stopPropagation());
 
     return pop;
@@ -258,27 +253,14 @@
     pop.style.visibility = 'visible';
   }
 
-  function showPopover(btn, pin) {
-    clearTimeout(openTimer);
-    clearTimeout(closeTimer);
+  function showPopover(btn) {
     hidePopover();
-
-    pinned = !!pin;
     popEl = buildPopover(btn);
     document.body.appendChild(popEl);
     positionPopover(btn, popEl);
   }
 
-  function scheduleClose() {
-    if (pinned) return;
-    clearTimeout(closeTimer);
-    closeTimer = setTimeout(hidePopover, 200);
-  }
-
   function hidePopover() {
-    clearTimeout(openTimer);
-    clearTimeout(closeTimer);
-    pinned = false;
     if (popEl) {
       popEl.remove();
       popEl = null;
@@ -292,25 +274,11 @@
     btn.textContent = 'Список';
     btn.title = 'Собрать список студентов';
 
-    btn.addEventListener('mouseenter', () => {
-      clearTimeout(closeTimer);
-      if (popEl) return;
-      openTimer = setTimeout(() => {
-        if (!popEl) showPopover(btn, false);
-      }, 120);
-    });
-    btn.addEventListener('mouseleave', scheduleClose);
     btn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      clearTimeout(openTimer);
-      clearTimeout(closeTimer);
-      if (popEl) {
-        if (pinned) hidePopover();
-        else pinned = true;
-      } else {
-        showPopover(btn, true);
-      }
+      if (popEl) hidePopover();
+      else showPopover(btn);
     });
 
     return btn;
@@ -353,17 +321,7 @@
       if (e.target.closest && e.target.closest('.' + BTN_CLASS)) return;
       hidePopover();
     };
-    const onKeyDown = (e) => {
-      if (e.key === 'Escape' && popEl) hidePopover();
-    };
-    const onScrollOrResize = () => {
-      if (popEl) hidePopover();
-    };
     document.addEventListener('click', onDocClick, true);
-    document.addEventListener('keydown', onKeyDown, true);
-    document.addEventListener('scroll', onScrollOrResize, true);
-    window.addEventListener('scroll', onScrollOrResize, true);
-    window.addEventListener('resize', onScrollOrResize);
 
     let timer = null;
     const schedule = () => {
@@ -386,10 +344,6 @@
       clearTimeout(timer);
       timer = null;
       document.removeEventListener('click', onDocClick, true);
-      document.removeEventListener('keydown', onKeyDown, true);
-      document.removeEventListener('scroll', onScrollOrResize, true);
-      window.removeEventListener('scroll', onScrollOrResize, true);
-      window.removeEventListener('resize', onScrollOrResize);
       hidePopover();
       document.querySelectorAll('.' + BTN_CLASS).forEach((b) => b.remove());
       const st = document.getElementById('__oat_studentlist_style');
