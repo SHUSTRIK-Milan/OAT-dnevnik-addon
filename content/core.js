@@ -13,6 +13,7 @@
       rangeTo: '',
       favoriteGroups: [],
       autoScrollFavorites: true,
+      countCoveredN: true,
     },
     modules: [],
     loaded: {},
@@ -32,6 +33,7 @@
           oatRangeTo: '',
           oatFavoriteGroups: [],
           oatAutoScrollFavorites: true,
+          oatCountCoveredN: true,
         }, (res) => {
           OAT.settings.shortcuts = (res.oatShortcuts || [])
             .map(s => String(s || '').trim()).filter(Boolean);
@@ -43,6 +45,7 @@
           OAT.settings.favoriteGroups = (res.oatFavoriteGroups || [])
             .map(s => String(s || '').trim()).filter(Boolean);
           OAT.settings.autoScrollFavorites = res.oatAutoScrollFavorites !== false;
+          OAT.settings.countCoveredN = res.oatCountCoveredN !== false;
           resolve();
         });
       } catch {
@@ -112,7 +115,11 @@
           OAT.settings.autoScrollFavorites = !!changes.oatAutoScrollFavorites.newValue;
           any = true;
         }
-
+        if(changes.oatCountCoveredN) {
+          OAT.settings.countCoveredN = changes.oatCountCoveredN.newValue !== false;
+          any = true;
+        }
+        
         if(!any) return;
         for(const m of OAT.modules) {
           try {m.onStorageChange?.(changes);}

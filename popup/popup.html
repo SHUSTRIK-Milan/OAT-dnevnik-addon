@@ -244,7 +244,7 @@
       <input id="themeFormatInput" type="text" class="text-input" placeholder="[{тип}] {тема}" />
     </div>
     <p class="hint">
-      Плейсхолдеры: <code>{тип}</code> — код типа, <code>{тема}</code> — текст темы.<br>
+      Плейсхолдеры: <code>{тип}</code> - код типа, <code>{тема}</code> - текст темы.<br>
       Примеры: <code>[{тип}] {тема}</code> → «[ЛЕК] Тема», <code>{тема} | {тип}</code> → «Тема | ЛЕК».
     </p>
 
@@ -261,6 +261,21 @@
     <div class="row">
       <button id="autoScrollFavorites" class="secondary">Автоскролл к избранным: вкл</button>
     </div>
+    <div class="row">
+      <button id="countCoveredN" class="secondary">Cчитать Н закрытые оценкой >2: вкл</button>
+    </div>
+
+    <h2>Резервная копия настроек</h2>
+    <div class="row">
+      <button type="button" id="exportSettings" class="secondary">Экспортировать</button>
+      <button type="button" id="importSettings" class="secondary">Импортировать</button>
+    </div>
+    <input type="file" id="importSettingsFile" accept="application/json" hidden>
+    <!-- <div id="settingsTransferStatus" class="status"></div>  -->
+    <p class="hint">
+      Экспорт сохраняет текущие настройки в JSON-файл.<br>
+      Импорт заменяет настройки данными из файла - на открытых вкладках дневника они применятся сразу.
+    </p>
   </div>
 
   <script type="module" src="./popup.js"></script>

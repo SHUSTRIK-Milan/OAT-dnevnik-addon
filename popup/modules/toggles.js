@@ -1,7 +1,7 @@
 // popup/modules/toggles.js — тумблеры функций на странице
 import {storageGet, storageSet} from './storage.js';
 import {getActiveTab, ensureContent, setStatus} from './ui.js';
-import {DEFAULT_THEME_REQUIRED, DEFAULT_AUTO_SCROLL_FAVORITES} from './constants.js';
+import {DEFAULT_THEME_REQUIRED, DEFAULT_AUTO_SCROLL_FAVORITES, DEFAULT_COUNT_COVERED_N} from './constants.js';
 
 // --- Хелперы проверки/установки ---
 
@@ -77,6 +77,11 @@ function updateAutoScrollFavUI(btn, on) {
   btn.classList.toggle('active', on);
 }
 
+function updateCountCoveredNUI(btn, on) {
+  btn.textContent = on ? 'Считать Н закрытые оценкой >2: вкл' : 'Считать Н закрытые оценкой >2: выкл';
+  btn.classList.toggle('active', on);
+} 
+
 // --- Init ---
 
 export async function initToggles() {
@@ -84,6 +89,7 @@ export async function initToggles() {
   const workHelperBtn = document.getElementById('workHelper');
   const themeRequiredBtn = document.getElementById('themeRequired');
   const autoScrollFavBtn = document.getElementById('autoScrollFavorites');
+  const countCoveredNBtn = document.getElementById('countCoveredN');
 
   // Автозакрытие и быстрый выбор зависят от вкладки (проверяем состояние на странице)
   try {
@@ -100,6 +106,10 @@ export async function initToggles() {
     oatAutoScrollFavorites: DEFAULT_AUTO_SCROLL_FAVORITES,
   });
   updateAutoScrollFavUI(autoScrollFavBtn, autoScrollRes.oatAutoScrollFavorites !== false);
+  const countCoveredNRes = await storageGet({
+    oatCountCoveredN: DEFAULT_COUNT_COVERED_N,
+  });
+  updateCountCoveredNUI(countCoveredNBtn, countCoveredNRes.oatCountCoveredN !== false);
 
   // --- Обработчики ---
 
@@ -145,5 +155,14 @@ export async function initToggles() {
     const next = cur.oatAutoScrollFavorites === false;
     await storageSet({oatAutoScrollFavorites: next});
     updateAutoScrollFavUI(autoScrollFavBtn, next);
+  });
+
+  countCoveredNBtn.addEventListener('click', async () => {
+    const cur = await storageGet({
+      oatCountCoveredN: DEFAULT_COUNT_COVERED_N,
+    });
+    const next = cur.oatCountCoveredN === false; // переключаем
+    await storageSet({oatCountCoveredN: next});
+    updateCountCoveredNUI(countCoveredNBtn, next);
   });
 }

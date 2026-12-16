@@ -5,6 +5,7 @@ import { initShortcuts } from './modules/shortcuts.js';
 import { initFavoriteGroups } from './modules/favoriteGroups.js';
 import { initThemeFormat } from './modules/themeFormat.js';
 import { initToggles } from './modules/toggles.js';
+import { initSettingsTransfer } from './modules/settingsTransfer.js';
 
 // Синхронные, безопасны в любом порядке
 initTabs();
@@ -15,3 +16,4 @@ initShortcuts();
 initFavoriteGroups();
 initThemeFormat();
 initToggles();
+initSettingsTransfer();

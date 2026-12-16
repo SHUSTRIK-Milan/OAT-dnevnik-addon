@@ -1,10 +1,11 @@
 // popup/modules/constants.js — общие константы
-export const DEFAULT_SHORTCUTS = ['ОТВ', 'УР', 'ЛЗ', 'ПРК', 'ЛЕК'];
+export const DEFAULT_SHORTCUTS = ['ОТВ', 'УР', 'ЛЕК', 'ЛЗ', 'ПрЗ', 'ПРК', 'КОНС'];
 export const DEFAULT_THEME_FORMAT = '[{тип}] {тема}';
 export const DEFAULT_THEME_FORMAT_ENABLED = true;
 export const DEFAULT_THEME_REQUIRED = true;
 export const DEFAULT_FAVORITE_GROUPS = [];
 export const DEFAULT_AUTO_SCROLL_FAVORITES = true;
+export const DEFAULT_COUNT_COVERED_N = true;
 
 export const CONTENT_FILES = [
   'content/core.js',

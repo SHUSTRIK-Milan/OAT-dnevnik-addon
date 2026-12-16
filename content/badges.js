@@ -5,6 +5,7 @@
 
   let lastBadgesKey = '';
   const greyCache = new WeakMap();
+  let countCoveredN = true; // дефолт: как раньше — все Н считаются
 
   // ---------- Стили ----------
   function injectBadgeStyles() {
@@ -64,6 +65,17 @@
     return grey;
   }
 
+  // Есть ли в ячейке положительная оценка (любое число > 2)
+  // Работает для форматов "5", "2/5", "4-", "3+".
+  function cellHasPositiveMark(cell) {
+    const marks = cell.querySelectorAll('.JpY3Q .XPuOO');
+    for (const m of marks) {
+      const num = parseInt((m.textContent || '').trim(), 10);
+      if (!isNaN(num) && num > 2) return true;
+    }
+    return false;
+  }
+
   function isAbsentCell(cell) {
     const gowl = cell.querySelector('.gOWl_');
     if(gowl) {
@@ -108,6 +120,7 @@
     if(totalCounted === 0) {
       document.querySelectorAll('.__oat_absence_badge').forEach(b => b.remove());
       document.querySelectorAll('.__oat_expelled_skull').forEach(s => s.remove());
+      document.querySelectorAll('.__oat_transferred_icon').forEach(i => i.remove());
       document.querySelectorAll('a.__oat_expelled_name')
         .forEach(a => a.classList.remove('__oat_expelled_name'));
       document.querySelectorAll('[data-test-id^="person_"].__oat_expelled_person')
@@ -117,6 +130,22 @@
     }
 
     const rows = journalTable.querySelectorAll('tbody tr');
+    // Определяем "чужой журнал": если во ВСЕХ work-ячейках нет ни одной белой —
+    // мы не видим своих оценок и не можем судить об отчислении.
+    let anyWhiteWorkCell = false;
+    for(const row of rows) {
+      const pc = row.querySelector('div[data-test-id^="person_"]');
+      if(!pc) continue;
+      const sid = (pc.getAttribute('data-test-id') || '').replace('person_', '');
+      if(!sid) continue;
+      const mcs = row.querySelectorAll(`td[data-test-id^="mark_person_${sid}_work_"]`);
+      for(const c of mcs) {
+        if(!isGreyCell(c)) { anyWhiteWorkCell = true; break; }
+      }
+      if(anyWhiteWorkCell) break;
+    }
+    const canDetectExpelled = anyWhiteWorkCell;
+
     const badgesData = [];
     const stateKey = [];
 
@@ -134,33 +163,47 @@
 
       let nCount = 0;
       let hasGrey = false;
-      let hasNormal = false;
-
       for(let i = 0; i < markCells.length; i++) {
         const cell = markCells[i];
-        const grey = isGreyCell(cell);
-        if(grey) hasGrey = true;
-        else hasNormal = true;
-        if(i < counted.length && counted[i] && isAbsentCell(cell)) nCount++;
+        if(isGreyCell(cell)) hasGrey = true;
+        if(i < counted.length && counted[i] && isAbsentCell(cell)) {
+          const skipCovered = !OAT.settings.countCoveredN && cellHasPositiveMark(cell);
+          if(!skipCovered) nCount++;
+        }
       }
 
-      // Отчисленный: есть серые клетки И хотя бы одна обычная
-      const isExpelled = hasGrey && hasNormal;
+      let finalCell = row.querySelector('td[data-test-id*="final"], td[data-test-id*="summary"]');
+      if(!finalCell) {
+        const qCells = row.querySelectorAll('td.qni1O');
+        if(qCells.length) finalCell = qCells[qCells.length - 1];
+      }
+
+      const finalIsGrey = !!finalCell && isGreyCell(finalCell);
+
+      // Отчислен: итоговая серая, и мы видим свои клетки.
+      const isExpelled = canDetectExpelled && finalIsGrey;
+
+      // Переведён: итоговая белая (учится), но часть работ серая
+      // (занятия до перевода / у другого препода).
+      const isTransferred = canDetectExpelled && !isExpelled && hasGrey;
 
       const percent = Math.max(
         0,
         Math.min(100, Math.round(((totalCounted - nCount) / totalCounted) * 100))
       );
 
-      stateKey.push(`${studentId}:${nCount}:${percent}:${isExpelled ? 1 : 0}`);
-      badgesData.push({personCell, nCount, percent, isExpelled});
+      stateKey.push(
+        `${studentId}:${nCount}:${percent}:${isExpelled ? 1 : 0}:${isTransferred ? 1 : 0}`
+      );
+      badgesData.push({personCell, nCount, percent, isExpelled, isTransferred});
     }
 
     const key = stateKey.join('|');
     if(key === lastBadgesKey) return;
     lastBadgesKey = key;
 
-    for(const {personCell, nCount, percent, isExpelled} of badgesData) {
+    for(const {personCell, nCount, percent, isExpelled, isTransferred} of badgesData) {
+      // ---- Основной бейдж (процент или 💀) ----
       let badge = personCell.querySelector('.__oat_absence_badge');
       if(!badge) {
         badge = document.createElement('span');
@@ -169,6 +212,7 @@
           'display:inline-flex !important;' +
           'align-items:center !important;' +
           'justify-content:center !important;' +
+          'position:relative !important;' + 
           'flex:0 0 auto !important;' +
           'width:44px !important;' +
           'min-width:44px !important;' +
@@ -201,20 +245,13 @@
       }
 
       if(isExpelled) {
-        // Отчисленный: 💀 в бейдже, серый фон person-элемента
         personCell.classList.add('__oat_expelled_person');
         badge.style.background = 'rgba(0,0,0,0.06)';
         badge.style.border = '1px solid rgba(0,0,0,0.25)';
         badge.style.color = '#333';
         badge.textContent = '💀';
-        badge.title = 'Отчислен (есть серые клетки)';
-
-        const oldSkull = personCell.querySelector('.__oat_expelled_skull');
-        if(oldSkull) oldSkull.remove();
-        const linkEl = personCell.querySelector('a');
-        if(linkEl) linkEl.classList.remove('__oat_expelled_name');
+        badge.title = 'Отчислен (итоговая оценка скрыта)';
       } else {
-        // Обычный студент (или полностью серая строка): процент посещаемости
         personCell.classList.remove('__oat_expelled_person');
         const colors = getBadgeColors(percent);
         badge.style.background = colors.bg;
@@ -225,12 +262,59 @@
         const needFix = Math.max(0, nCount - maxNFor50);
         badge.title = `Кол-во Н: ${nCount}` +
           (needFix > 0 ? `\nНужно исправить Н: ${needFix}` : '');
-
-        const oldSkull = personCell.querySelector('.__oat_expelled_skull');
-        if(oldSkull) oldSkull.remove();
-        const linkEl = personCell.querySelector('a');
-        if(linkEl) linkEl.classList.remove('__oat_expelled_name');
       }
+
+      // ---- Маленький значок ⇄ для переведённых ----
+      // ---- Маленький значок ⇄ для переведённых (в углу бейджа, вне потока) ----
+      let transferIcon = personCell.querySelector('.__oat_transferred_icon');
+      if(isTransferred) {
+        if(!transferIcon) {
+          transferIcon = document.createElement('span');
+          transferIcon.className = '__oat_transferred_icon';
+          transferIcon.textContent = '⇄';
+          transferIcon.title = 'Переведён';
+          transferIcon.style.cssText =
+            'position:absolute !important;' +
+            'top:-6px !important;' +
+            'right:-6px !important;' +
+            'display:inline-flex !important;' +
+            'align-items:center !important;' +
+            'justify-content:center !important;' +
+            'width:14px !important;' +
+            'min-width:14px !important;' +
+            'max-width:14px !important;' +
+            'height:14px !important;' +
+            'min-height:14px !important;' +
+            'max-height:14px !important;' +
+            'padding:0 !important;' +
+            'margin:0 !important;' +
+            'border-radius:50% !important;' +
+            'font-size:9px !important;' +
+            'font-weight:700 !important;' +
+            'line-height:1 !important;' +
+            'cursor:help !important;' +
+            'font-family:system-ui,-apple-system,"Segoe UI",sans-serif !important;' +
+            'box-sizing:border-box !important;' +
+            'text-align:center !important;' +
+            'background:rgba(33,150,243,0.14) !important;' +
+            'border:1px solid rgba(33,150,243,0.5) !important;' +
+            'color:#1565c0 !important;' +
+            'z-index:2 !important;';
+
+          transferIcon.addEventListener('click', (e) => e.stopPropagation());
+
+          // ВАЖНО: теперь значок — ребёнок badge, а не сосед.
+          // Он абсолютный → из потока выпадает → бейдж и % не сдвигаются.
+          badge.appendChild(transferIcon);
+        }
+      } else if(transferIcon) {
+        transferIcon.remove();
+      }
+
+      const oldSkull = personCell.querySelector('.__oat_expelled_skull');
+      if(oldSkull) oldSkull.remove();
+      const linkEl = personCell.querySelector('a');
+      if(linkEl) linkEl.classList.remove('__oat_expelled_name');
     }
   }
 
@@ -256,6 +340,7 @@
       clearTimeout(timer);
       document.querySelectorAll('.__oat_absence_badge').forEach(b => b.remove());
       document.querySelectorAll('.__oat_expelled_skull').forEach(s => s.remove());
+      document.querySelectorAll('.__oat_transferred_icon').forEach(i => i.remove());
       document.querySelectorAll('a.__oat_expelled_name')
         .forEach(a => a.classList.remove('__oat_expelled_name'));
       document.querySelectorAll('[data-test-id^="person_"].__oat_expelled_person')
