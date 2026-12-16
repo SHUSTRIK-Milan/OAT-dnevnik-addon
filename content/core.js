@@ -13,6 +13,7 @@
       rangeTo: '',
       favoriteGroups: [],
       autoScrollFavorites: true,
+      collapseHomework: true,
       countCoveredN: true,
       countedTypes: [],
       minAttendancePercent: 50,
@@ -36,6 +37,7 @@
           oatRangeTo: '',
           oatFavoriteGroups: [],
           oatAutoScrollFavorites: true,
+          oatCollapseHomework: true,
           oatCountCoveredN: true,
           oatMinAttendancePercent: '',
           oatNAllowedPercent: '',
@@ -52,6 +54,7 @@
           OAT.settings.favoriteGroups = (res.oatFavoriteGroups || [])
             .map(s => String(s || '').trim()).filter(Boolean);
           OAT.settings.autoScrollFavorites = res.oatAutoScrollFavorites !== false;
+          OAT.settings.collapseHomework = res.oatCollapseHomework !== false;
           OAT.settings.countCoveredN = res.oatCountCoveredN !== false;
           const minRaw = res.oatMinAttendancePercent;
           let minA = (minRaw == null || minRaw === '') ? NaN : Number(minRaw);
@@ -134,6 +137,10 @@
         }
         if (changes.oatAutoScrollFavorites) {
           OAT.settings.autoScrollFavorites = !!changes.oatAutoScrollFavorites.newValue;
+          any = true;
+        }
+        if (changes.oatCollapseHomework) {
+          OAT.settings.collapseHomework = changes.oatCollapseHomework.newValue !== false;
           any = true;
         }
         if (changes.oatCountCoveredN) {

@@ -50,6 +50,7 @@
 | «Скопировать замечания» | попап часов | Таблица замечаний (Группа, Предмет, Преподаватель, Причина `часы`/`тема`, Дата) видна всегда; кнопка копирует TSV (без заголовка; опция «с заголовком»), «Скачать CSV» сохраняет `.csv` (`;`, BOM UTF-8). Клик по строке — «мигает» жёлтым соответствующая строка планирования |
 | Кнопка «Список» у «ФИО» | шапка таблицы журнала | Квадрат «Список» рядом с «ФИО»: открывается по наведению и по клику, закрывается при прокрутке/клике вне; опция «полное ФИО / краткое имя» |
 | Калькулятор часов | вместо виджета «Чаты Сферум» | Компактный сворачиваемый калькулятор в правом нижнем углу; `#sferum_chat_widget` скрывается |
+| Сворачивание «ДЗ» | планирование (правая панель) | Столбец «Домашнее задание к следующему занятию» сворачивается в узкую полоску с кнопкой «◀» (разворачивание в один клик) + кнопка «Свернуть/Развернуть ДЗ» в шапке планирования. В свёрнутом виде `right-view` становится уже, освобождая место левой таблице. Тумблер в настройках задаёт только состояние по умолчанию при открытии страницы (`oatCollapseHomework`, по умолчанию `true`) |
 | Избранные группы | popup → Настройки | Подсветка в `#classes`, панель кнопок сверху, приоритет в `selected-group` (оранжевый фон + `order: -1`), автоскролл к избранным при открытии списка |
 | Автоскролл к избранным | popup → Настройки | Тумблер: при открытии `selected-group` список прокручивается к избранным |
 | Draggable-разделитель | между `left-view` и `right-view` | Тянем за сепаратор — меняется ширина левой панели, правая забирает остаток. Кнопки `move-left`/`move-right` остаются рабочими, кнопки стилизованы (только SVG, полупрозрачный голубой фон) |
@@ -92,6 +93,7 @@ oat-dnevnik-addon/
 │   ├── separator.js           # draggable-разделитель left-view / right-view, стили move-кнопок
 │   ├── studentlist.js         # кнопка «Список» у «ФИО» + попап сбора студентов (hover/клик)
 │   ├── calculator.js          # компактный «Калькулятор часов» вместо «Чаты Сферум»
+│   ├── homeworkcollapse.js    # сворачивание столбца «Домашнее задание к следующему занятию»
 │   └── init.js                # оркестратор: loadSettings → install всех модулей
 │
 └── popup/
@@ -129,6 +131,7 @@ oat-dnevnik-addon/
 | `oatDefaultHours` | `number` | Часы по умолчанию для кнопки «Проставить часы» (по умолчанию `2`) |
 | `oatStudentListFullNames` | `boolean` | Показывать полное ФИО в «Списке» (по умолчанию `true`; иначе краткое имя) |
 | `oatHoursPlan` | `object` | План часов по типам: `{ [предмет]: { [курс = первая цифра группы]: { [тип]: число } } }` |
+| `oatCollapseHomework` | `boolean` | Сворачивать столбец «Домашнее задание» в планировании по умолчанию (по умолчанию `true`) |
 
 ---
 
@@ -143,6 +146,7 @@ window.__oatInstallFavoriteGroups / __oatUninstallFavoriteGroups / __oatIsFavori
 window.__oatInstallSeparatorDragger / __oatUninstallSeparatorDragger / __oatIsSeparatorDraggerInstalled
 window.__oatInstallStudentList / __oatUninstallStudentList / __oatIsStudentListInstalled
 window.__oatInstallCalculator / __oatUninstallCalculator / __oatIsCalculatorInstalled
+window.__oatInstallHomeworkCollapse / __oatUninstallHomeworkCollapse / __oatIsHomeworkCollapseInstalled
 ```
 
 Внутренний namespace:
@@ -187,6 +191,7 @@ window.__oat
 | Шапка «ФИО» (для кнопки «Список») | `[data-test-id="journal-table"] thead tr:first-child th:first-child` |
 | Виджет «Чаты Сферум» (скрывается) | `#sferum_chat_widget` |
 | Калькулятор часов | `#__oat_calc_root`, `.__oat_calc_header`, `.__oat_calc_panel`, `.__oat_calc_display` |
+| Планирование / «ДЗ» | `[data-test-id="lesson-planning"] table`, `[data-test-id="lesson-planning-import-button"]`; скрытие: `table.__oat_hw_collapsed th:last-child` / `tbody tr > td:last-child`; кнопка `.__oat_hw_toggle_btn` |
 | Пустая ячейка часов / темы | `edit_lesson_hours_{id} > a.J2MCp`, `edit_lesson_theme_{id} > a.qJxGJ` («+» / «Добавить тему») |
 | Группы на странице журналов | `#classes a[title="Открыть журналы этой группы"]` |
 | Dropdown выбора группы | `[data-test-id="selected-group"]` |
@@ -224,7 +229,7 @@ window.__oat
 ## Заметки (для себя и будущих правок)
 
 - **Порядок в `CONTENT_FILES` и `manifest.content_scripts.js` должен совпадать**:
-  `core → journal → remarks → autoclose → workhelper → hours → badges → favorites → separator → studentlist → calculator → init`.
+  `core → journal → remarks → autoclose → workhelper → hours → badges → favorites → separator → studentlist → calculator → homeworkcollapse → init`.
 - **`popup.js` намеренно пустой** — только импорты и `init*()`.
 - **`journal.js` без `install/uninstall`** — это библиотека, регистрируется через
   `OAT.loaded['journal'] = true` без `register()`.

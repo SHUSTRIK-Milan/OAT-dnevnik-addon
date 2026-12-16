@@ -1,7 +1,7 @@
 // popup/modules/toggles.js — тумблеры функций на странице
 import {storageGet, storageSet} from './storage.js';
 import {getActiveTab, ensureContent, setStatus} from './ui.js';
-import {DEFAULT_THEME_REQUIRED, DEFAULT_AUTO_SCROLL_FAVORITES, DEFAULT_COUNT_COVERED_N} from './constants.js';
+import {DEFAULT_THEME_REQUIRED, DEFAULT_AUTO_SCROLL_FAVORITES, DEFAULT_COUNT_COVERED_N, DEFAULT_COLLAPSE_HOMEWORK} from './constants.js';
 
 // --- Хелперы проверки/установки ---
 
@@ -82,6 +82,11 @@ function updateCountCoveredNUI(btn, on) {
   btn.classList.toggle('active', on);
 } 
 
+function updateCollapseHomeworkUI(btn, on) {
+  btn.textContent = on ? 'Сворачивать «Домашнее задание» по умолчанию: вкл' : 'Сворачивать «Домашнее задание» по умолчанию: выкл';
+  btn.classList.toggle('active', on);
+}
+
 // --- Init ---
 
 export async function initToggles() {
@@ -90,6 +95,7 @@ export async function initToggles() {
   const themeRequiredBtn = document.getElementById('themeRequired');
   const autoScrollFavBtn = document.getElementById('autoScrollFavorites');
   const countCoveredNBtn = document.getElementById('countCoveredN');
+  const collapseHomeworkBtn = document.getElementById('collapseHomework');
 
   // Автозакрытие и быстрый выбор зависят от вкладки (проверяем состояние на странице)
   try {
@@ -110,6 +116,10 @@ export async function initToggles() {
     oatCountCoveredN: DEFAULT_COUNT_COVERED_N,
   });
   updateCountCoveredNUI(countCoveredNBtn, countCoveredNRes.oatCountCoveredN !== false);
+  const collapseHomeworkRes = await storageGet({
+    oatCollapseHomework: DEFAULT_COLLAPSE_HOMEWORK,
+  });
+  updateCollapseHomeworkUI(collapseHomeworkBtn, collapseHomeworkRes.oatCollapseHomework !== false);
 
   // --- Обработчики ---
 
@@ -164,5 +174,14 @@ export async function initToggles() {
     const next = cur.oatCountCoveredN === false; // переключаем
     await storageSet({oatCountCoveredN: next});
     updateCountCoveredNUI(countCoveredNBtn, next);
+  });
+
+  collapseHomeworkBtn.addEventListener('click', async () => {
+    const cur = await storageGet({
+      oatCollapseHomework: DEFAULT_COLLAPSE_HOMEWORK,
+    });
+    const next = cur.oatCollapseHomework === false;
+    await storageSet({oatCollapseHomework: next});
+    updateCollapseHomeworkUI(collapseHomeworkBtn, next);
   });
 }

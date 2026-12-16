@@ -8,6 +8,7 @@ export const DEFAULT_AUTO_SCROLL_FAVORITES = true;
 export const DEFAULT_COUNT_COVERED_N = true;
 export const DEFAULT_COUNTED_TYPES = [];
 export const DEFAULT_HOURS = 2;
+export const DEFAULT_COLLAPSE_HOMEWORK = true;
 
 export const CONTENT_FILES = [
   'content/core.js',
@@ -21,5 +22,6 @@ export const CONTENT_FILES = [
   'content/separator.js',
   'content/studentlist.js',
   'content/calculator.js',
+  'content/homeworkcollapse.js',
   'content/init.js',
 ];

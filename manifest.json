@@ -31,6 +31,7 @@
         "content/separator.js",
         "content/studentlist.js",
         "content/calculator.js",
+        "content/homeworkcollapse.js",
         "content/init.js"
       ],
       "run_at": "document_idle"
