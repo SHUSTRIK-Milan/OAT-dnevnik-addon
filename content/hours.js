@@ -182,11 +182,14 @@
       }
       .${POPOVER_CLASS} .__oat_type_line {
         display: grid;
-        grid-template-columns: minmax(0, 1fr) 34px 14px 52px 12px 40px auto;
+        grid-template-columns: minmax(0, 1fr) 34px 14px 52px 12px 40px;
         align-items: center;
         column-gap: 4px;
       }
       .${POPOVER_CLASS} .__oat_type_remaining {
+        display: block;
+        width: 100%;
+        margin-top: 2px;
         font-size: 11px;
         color: #57606a;
         white-space: nowrap;
@@ -1028,8 +1031,9 @@
         const initial = Number(planMap[type]);
         planInput.value = (Number.isFinite(initial) && initial > 0) ? String(initial) : '';
 
-        line.append(nameWrap, hoursEl, fromEl, planInput, unitEl, pctEl, remainingEl);
+        line.append(nameWrap, hoursEl, fromEl, planInput, unitEl, pctEl);
         row.appendChild(line);
+        row.appendChild(remainingEl);
 
         const progress = document.createElement('div');
         progress.className = '__oat_type_progress';
