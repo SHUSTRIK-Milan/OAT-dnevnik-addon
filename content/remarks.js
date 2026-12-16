@@ -102,10 +102,21 @@
 
       const noHours = OAT.journal.getLessonHours(r.id) == null;
       const noTheme = !OAT.journal.isThemeFilled(r.id);
-      const date = OAT.journal.normDate(r.dateFull) || '';
+      if (!noHours && !noTheme) continue;
 
-      if (noHours) remarks.push({ id: r.id, date, dateFull: r.dateFull, reason: 'часы', ts: d.getTime() });
-      if (noTheme) remarks.push({ id: r.id, date, dateFull: r.dateFull, reason: 'тема', ts: d.getTime() });
+      const reasons = [];
+      if (noHours) reasons.push('часы');
+      if (noTheme) reasons.push('тема');
+
+      const date = OAT.journal.normDate(r.dateFull) || '';
+      remarks.push({
+        id: r.id,
+        date,
+        dateFull: r.dateFull,
+        reasons,
+        reason: reasons.join('+'),
+        ts: d.getTime(),
+      });
     }
     remarks.sort((a, b) => (a.ts - b.ts) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     return remarks;
@@ -120,8 +131,8 @@
     let hours = 0;
     let theme = 0;
     for (const r of remarks) {
-      if (r.reason === 'часы') hours++;
-      else theme++;
+      if (r.reasons.includes('часы')) hours++;
+      if (r.reasons.includes('тема')) theme++;
     }
 
     const periodActive = isPeriodActive();
@@ -134,8 +145,8 @@
       allHours = 0;
       allTheme = 0;
       for (const r of all) {
-        if (r.reason === 'часы') allHours++;
-        else allTheme++;
+        if (r.reasons.includes('часы')) allHours++;
+        if (r.reasons.includes('тема')) allTheme++;
       }
     }
 
@@ -166,7 +177,7 @@
         esc(group),
         esc(subject),
         esc(teacher),
-        r.reason === 'часы' ? 'часы' : 'тема',
+        r.reason,
         esc(r.dateFull),
       ].join('\t'));
     }
@@ -193,7 +204,7 @@
         cell(group),
         cell(subject),
         cell(teacher),
-        cell(r.reason === 'часы' ? 'часы' : 'тема'),
+        cell(r.reason),
         cell(r.dateFull),
       ].join(SEP));
     }
@@ -213,7 +224,7 @@
         esc(group),
         esc(subject),
         esc(teacher),
-        r.reason === 'часы' ? 'часы' : 'тема',
+        r.reason,
         esc(r.dateFull),
       ],
     }));
@@ -372,7 +383,7 @@
   // Заполняет часы во всех свободных (без часов) занятиях до текущей даты.
   async function fillHours() {
     const value = getDefaultHours();
-    const targets = collectRemarks().filter((r) => r.reason === 'часы');
+    const targets = collectRemarks().filter((r) => r.reasons.includes('часы'));
     let done = 0;
     let failed = 0;
     const failedIds = [];

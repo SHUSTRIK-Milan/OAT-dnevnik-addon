@@ -20,6 +20,9 @@
 
   let toastEl = null;
   let toastTimer = null;
+  let hoursPlan = {};
+  let hoursPlanSaveTimer = null;
+
   function showToast(text, kind) {
     if (!toastEl) {
       toastEl = document.createElement('div');
@@ -162,21 +165,82 @@
         font-weight: 800;
         line-height: 1;
       }
+      .${POPOVER_CLASS} .__oat_types_section {
+        margin-bottom: 12px;
+      }
       .${POPOVER_CLASS} .__oat_types {
         display: flex;
         flex-direction: column;
         gap: 4px;
-        margin-bottom: 12px;
+        margin-bottom: 0;
       }
       .${POPOVER_CLASS} .__oat_type_row {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        gap: 12px;
         padding: 4px 8px;
         border-radius: 6px;
         background: #f6f8fa;
         font-size: 13px;
+      }
+      .${POPOVER_CLASS} .__oat_type_line {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 36px 16px 54px 12px 42px;
+        align-items: center;
+        column-gap: 4px;
+      }
+      .${POPOVER_CLASS} .__oat_type_from,
+      .${POPOVER_CLASS} .__oat_type_unit {
+        font-size: 12px;
+        color: #57606a;
+      }
+      .${POPOVER_CLASS} .__oat_type_plan_input {
+        width: 100%;
+        padding: 1px 4px;
+        border: 1px solid #c7d0da;
+        border-radius: 4px;
+        font: inherit;
+        font-size: 13px;
+        text-align: right;
+        color: #1f2328;
+        background: #fff;
+        box-sizing: border-box;
+      }
+      .${POPOVER_CLASS} .__oat_type_plan_input:focus {
+        outline: 2px solid #2F80ED;
+        outline-offset: -1px;
+      }
+      .${POPOVER_CLASS} .__oat_type_pct {
+        font-size: 12px;
+        font-weight: 700;
+        text-align: center;
+        color: #0d47a1;
+        background: #e3f0ff;
+        border: 1px solid #90b8e8;
+        border-radius: 4px;
+        padding: 1px 0;
+        line-height: 1.3;
+        white-space: nowrap;
+      }
+      .${POPOVER_CLASS} .__oat_type_pct.is-done {
+        color: #1a7f37;
+        background: rgba(76,175,80,0.15);
+        border-color: rgba(76,175,80,0.45);
+      }
+      .${POPOVER_CLASS} .__oat_type_progress {
+        display: none;
+        height: 3px;
+        margin-top: 3px;
+        border-radius: 2px;
+        background: #e3e8ee;
+        overflow: hidden;
+      }
+      .${POPOVER_CLASS} .__oat_type_progress_fill {
+        height: 100%;
+        width: 0;
+        border-radius: 2px;
+        background: #2F80ED;
+        transition: width .15s ease;
+      }
+      .${POPOVER_CLASS} .__oat_type_progress_fill.is-done {
+        background: #2e7d32;
       }
       .${POPOVER_CLASS} .__oat_type_name {
         display: flex;
@@ -195,6 +259,8 @@
       .${POPOVER_CLASS} .__oat_type_hours {
         font-weight: 700;
         color: #0d47a1;
+        text-align: right;
+        white-space: nowrap;
       }
       .${POPOVER_CLASS} .__oat_skipped_card {
         padding: 10px 12px;
@@ -460,6 +526,47 @@
     return OAT.journal.computeHoursFromJournalTable();
   }
 
+  // ---------- План часов по типам (по предмету + курсу из первой цифры группы) ----------
+  function getHeaderKey() {
+    const info = (OAT.remarks && OAT.remarks.getHeaderInfo)
+      ? OAT.remarks.getHeaderInfo()
+      : { group: '', subject: '' };
+    const subject = (info.subject || '').trim();
+    const m = (info.group || '').match(/\d/);
+    const course = m ? m[0] : '';
+    return { subject, course };
+  }
+
+  function getPlanMap() {
+    const { subject, course } = getHeaderKey();
+    if (!subject) return {};
+    const bySubject = hoursPlan[subject];
+    if (!bySubject || typeof bySubject !== 'object') return {};
+    const byCourse = bySubject[course];
+    return (byCourse && typeof byCourse === 'object') ? byCourse : {};
+  }
+
+  function setPlanHours(type, value) {
+    const { subject, course } = getHeaderKey();
+    if (!subject || !type) return;
+    if (!hoursPlan[subject] || typeof hoursPlan[subject] !== 'object') hoursPlan[subject] = {};
+    if (!hoursPlan[subject][course] || typeof hoursPlan[subject][course] !== 'object') {
+      hoursPlan[subject][course] = {};
+    }
+    const map = hoursPlan[subject][course];
+    if (value == null) delete map[type];
+    else map[type] = value;
+  }
+
+  function saveHoursPlan(immediate) {
+    clearTimeout(hoursPlanSaveTimer);
+    const doSave = () => {
+      try { chrome.storage.local.set({ oatHoursPlan: hoursPlan }); } catch {}
+    };
+    if (immediate) doSave();
+    else hoursPlanSaveTimer = setTimeout(doSave, 300);
+  }
+
   function hasRemarks() {
     return !!(OAT.remarks && OAT.remarks.getRemarksSummary().total > 0);
   }
@@ -685,7 +792,7 @@
         e.preventDefault();
         e.stopPropagation();
         const value = OAT.remarks.getDefaultHours();
-        const targets = OAT.remarks.collectRemarks().filter((r) => r.reason === 'часы').length;
+        const targets = OAT.remarks.collectRemarks().filter((r) => r.reasons.includes('часы')).length;
         if (targets === 0) return;
 
         fillBtn.disabled = true;
@@ -847,16 +954,28 @@
     totalCard.append(totalLabel, totalValue);
     root.appendChild(totalCard);
 
-    // Разбивка по типам
-    const entries = Object.entries(data.byType)
+    // Разбивка по типам (+ план часов по типам)
+    const planMap = getPlanMap();
+    const mergedTypes = Object.assign({}, data.byType);
+    for (const type of Object.keys(planMap)) {
+      if (!(type in mergedTypes)) mergedTypes[type] = 0;
+    }
+    const entries = Object.entries(mergedTypes)
       .sort((a, b) => a[0].localeCompare(b[0], 'ru'));
 
     if(entries.length) {
+      const section = document.createElement('div');
+      section.className = '__oat_types_section';
+
       const list = document.createElement('div');
       list.className = '__oat_types';
+
       entries.forEach(([type, hours], idx) => {
         const row = document.createElement('div');
         row.className = '__oat_type_row';
+
+        const line = document.createElement('div');
+        line.className = '__oat_type_line';
 
         const nameWrap = document.createElement('span');
         nameWrap.className = '__oat_type_name';
@@ -869,12 +988,79 @@
 
         const hoursEl = document.createElement('span');
         hoursEl.className = '__oat_type_hours';
-        hoursEl.textContent = `${hours} ч`;
+        hoursEl.textContent = String(hours);
 
-        row.append(nameWrap, hoursEl);
+        const fromEl = document.createElement('span');
+        fromEl.className = '__oat_type_from';
+        fromEl.textContent = 'из';
+
+        const planInput = document.createElement('input');
+        planInput.type = 'number';
+        planInput.min = '0';
+        planInput.step = '1';
+        planInput.className = '__oat_type_plan_input';
+        planInput.dataset.planType = type;
+        planInput.title = 'Сколько всего часов по плану (оставьте пустым, чтобы не вести подсчёт)';
+        planInput.placeholder = '—';
+
+        const unitEl = document.createElement('span');
+        unitEl.className = '__oat_type_unit';
+        unitEl.textContent = 'ч';
+
+        const pctEl = document.createElement('span');
+        pctEl.className = '__oat_type_pct';
+
+        const initial = Number(planMap[type]);
+        planInput.value = (Number.isFinite(initial) && initial > 0) ? String(initial) : '';
+
+        line.append(nameWrap, hoursEl, fromEl, planInput, unitEl, pctEl);
+        row.appendChild(line);
+
+        const progress = document.createElement('div');
+        progress.className = '__oat_type_progress';
+        const progressFill = document.createElement('div');
+        progressFill.className = '__oat_type_progress_fill';
+        progress.appendChild(progressFill);
+        row.appendChild(progress);
+
+        const updateTypeDisplay = () => {
+          const target = Number(getPlanMap()[type]);
+          const hasTarget = Number.isFinite(target) && target > 0;
+          if (hasTarget) {
+            const pct = Math.round((hours / target) * 100);
+            pctEl.textContent = `${pct}%`;
+            pctEl.style.display = '';
+            pctEl.classList.toggle('is-done', pct >= 100);
+            progress.style.display = 'block';
+            progressFill.style.width = Math.max(0, Math.min(100, pct)) + '%';
+            progressFill.classList.toggle('is-done', pct >= 100);
+            progress.title = `${type}: ${hours} из ${target} ч (${pct}%)`;
+          } else {
+            pctEl.textContent = '';
+            pctEl.style.display = 'none';
+            progress.style.display = 'none';
+            progressFill.style.width = '0';
+            progress.title = '';
+          }
+        };
+        updateTypeDisplay();
+
+        const commitPlan = (immediate) => {
+          const raw = planInput.value.trim();
+          const num = Number(raw);
+          const valid = raw !== '' && Number.isFinite(num) && num > 0;
+          setPlanHours(type, valid ? num : null);
+          updateTypeDisplay();
+          saveHoursPlan(immediate);
+        };
+        planInput.addEventListener('input', () => commitPlan(false));
+        planInput.addEventListener('change', () => commitPlan(true));
+
         list.appendChild(row);
       });
-      root.appendChild(list);
+
+      section.appendChild(list);
+      root.appendChild(section);
     }
 
     // Объединённый блок «Замечания» (вкл. пропуски) + таблица и кнопки
@@ -888,6 +1074,7 @@
     if(!popoverEl) return;
     const active = document.activeElement;
     const activeClass = (active && active.className) || '';
+    const activePlanType = active && active.dataset ? active.dataset.planType : null;
 
     popoverEl.innerHTML = '';
     popoverEl.appendChild(buildPopoverContent(data));
@@ -897,6 +1084,10 @@
       popoverEl.querySelector('.__oat_range_from')?.focus();
     } else if(activeClass.includes('__oat_range_to')) {
       popoverEl.querySelector('.__oat_range_to')?.focus();
+    } else if(activeClass.includes('__oat_type_plan_input') && activePlanType) {
+      const inp = [...popoverEl.querySelectorAll('.__oat_type_plan_input')]
+        .find(i => i.dataset.planType === activePlanType);
+      if(inp) inp.focus();
     }
   }
 
@@ -969,12 +1160,15 @@
 
     const data = getHoursData();
     const remarksSummary = OAT.remarks ? OAT.remarks.getRemarksSummary() : null;
+    const hk = getHeaderKey();
     const key = JSON.stringify({
       total: data.total,
       byType: data.byType,
       remarks: remarksSummary
         ? [remarksSummary.total, remarksSummary.hours, remarksSummary.theme, remarksSummary.allTotal]
         : null,
+      header: `${hk.subject}|${hk.course}`,
+      plan: getPlanMap(),
       from: OAT.settings.rangeFrom,
       to: OAT.settings.rangeTo,
     });
@@ -1014,6 +1208,25 @@
     };
     window.__oatHoursBlockRebuild = schedule;
 
+    try {
+      chrome.storage.local.get({ oatHoursPlan: {} }, (res) => {
+        hoursPlan = (res && res.oatHoursPlan && typeof res.oatHoursPlan === 'object')
+          ? res.oatHoursPlan
+          : {};
+        lastHoursKey = '';
+        schedule();
+      });
+    } catch {}
+
+    const onPlanStorageChange = (changes, area) => {
+      if (area !== 'local' || !changes.oatHoursPlan) return;
+      const v = changes.oatHoursPlan.newValue;
+      hoursPlan = (v && typeof v === 'object') ? v : {};
+      lastHoursKey = '';
+      schedule();
+    };
+    try { chrome.storage.onChanged.addListener(onPlanStorageChange); } catch {}
+
     const observer = new MutationObserver(schedule);
     observer.observe(document.documentElement, {childList: true, subtree: true});
 
@@ -1023,6 +1236,8 @@
     window.__oatHoursBlockCleanup = () => {
       observer.disconnect();
       clearTimeout(timer);
+      clearTimeout(hoursPlanSaveTimer);
+      try { chrome.storage.onChanged.removeListener(onPlanStorageChange); } catch {}
       document.removeEventListener('click', onDocClick, true);
       document.removeEventListener('keydown', onDocKeyDown, true);
       closePopover();
