@@ -787,8 +787,9 @@
 
     let timer = null;
     const schedule = () => {
-      clearTimeout(timer);
+      if (timer) return;
       timer = setTimeout(() => {
+        timer = null;
         try {renderStudentBadges();} catch(e) {console.error('[OAT badges]', e);}
       }, 250);
     };
@@ -815,6 +816,7 @@
     window.__oatBadgesCleanup = () => {
       observer.disconnect();
       clearTimeout(timer);
+      timer = null;
       window.removeEventListener('scroll', onViewportChange, true);
       window.removeEventListener('resize', onViewportChange);
       document.removeEventListener('keydown', onKeyDown, true);

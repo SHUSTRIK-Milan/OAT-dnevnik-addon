@@ -1200,8 +1200,9 @@
 
     let timer = null;
     const schedule = () => {
-      clearTimeout(timer);
+      if (timer) return;
       timer = setTimeout(() => {
+        timer = null;
         try {renderHoursBlock();} catch(e) {console.error('[OAT hours]', e);}
         try {renderCancelledRows();} catch(e) {console.error('[OAT cancelled]', e);}
       }, 250);
@@ -1236,6 +1237,7 @@
     window.__oatHoursBlockCleanup = () => {
       observer.disconnect();
       clearTimeout(timer);
+      timer = null;
       clearTimeout(hoursPlanSaveTimer);
       try { chrome.storage.onChanged.removeListener(onPlanStorageChange); } catch {}
       document.removeEventListener('click', onDocClick, true);

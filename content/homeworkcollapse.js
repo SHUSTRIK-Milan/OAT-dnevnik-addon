@@ -119,11 +119,16 @@
   function updateButton(btn) {
     const b = btn || document.querySelector('.' + BTN_CLASS);
     if (!b) return;
-    b.textContent = collapsed ? 'Развернуть ДЗ' : 'Свернуть ДЗ';
-    b.title = collapsed
+    const text = collapsed ? 'Развернуть ДЗ' : 'Свернуть ДЗ';
+    const title = collapsed
       ? 'Развернуть столбец «Домашнее задание к следующему занятию»'
       : 'Свернуть столбец «Домашнее задание к следующему занятию»';
-    b.setAttribute('aria-expanded', String(!collapsed));
+    const expanded = String(!collapsed);
+    if (b.textContent !== text) b.textContent = text;
+    if (b.title !== title) b.title = title;
+    if (b.getAttribute('aria-expanded') !== expanded) {
+      b.setAttribute('aria-expanded', expanded);
+    }
   }
 
   function ensureToolbarButton() {
@@ -175,8 +180,16 @@
     const table = getPlanningTable();
     const rightView = getRightView();
 
-    if (table) table.classList.toggle(COLLAPSED_CLASS, collapsed);
-    if (rightView) rightView.classList.toggle(COLLAPSED_CLASS, collapsed);
+    if (table) {
+      if (table.classList.contains(COLLAPSED_CLASS) !== collapsed) {
+        table.classList.toggle(COLLAPSED_CLASS, collapsed);
+      }
+    }
+    if (rightView) {
+      if (rightView.classList.contains(COLLAPSED_CLASS) !== collapsed) {
+        rightView.classList.toggle(COLLAPSED_CLASS, collapsed);
+      }
+    }
 
     if (collapsed) {
       const th = table
@@ -185,15 +198,15 @@
       if (th) ensureExpandButton(th);
 
       if (rightView) {
-        const width = Math.ceil((TABLE_COLLAPSED_WIDTH + RIGHT_VIEW_PADDING) * getZoomFactor());
-        rightView.style.width = width + 'px';
-        rightView.style.maxWidth = width + 'px';
+        const width = Math.ceil((TABLE_COLLAPSED_WIDTH + RIGHT_VIEW_PADDING) * getZoomFactor()) + 'px';
+        if (rightView.style.width !== width) rightView.style.width = width;
+        if (rightView.style.maxWidth !== width) rightView.style.maxWidth = width;
       }
     } else {
       removeExpandButtons();
       if (rightView) {
-        rightView.style.width = '';
-        rightView.style.maxWidth = '';
+        if (rightView.style.width) rightView.style.width = '';
+        if (rightView.style.maxWidth) rightView.style.maxWidth = '';
       }
     }
 
@@ -203,8 +216,9 @@
 
   let timer = null;
   function schedule() {
-    clearTimeout(timer);
+    if (timer) return;
     timer = setTimeout(() => {
+      timer = null;
       try { applyState(); } catch (e) { console.error('[OAT hw-collapse]', e); }
     }, 200);
   }
@@ -229,6 +243,7 @@
       observer.disconnect();
       window.removeEventListener('resize', schedule);
       clearTimeout(timer);
+      timer = null;
       document.querySelectorAll('.' + BTN_CLASS).forEach((b) => b.remove());
       removeExpandButtons();
       document.querySelectorAll('table.' + COLLAPSED_CLASS)

@@ -8,6 +8,9 @@
 
   let rootEl = null;
   let displayEl = null;
+  let exprEl = null;
+  let stepsWrapEl = null;
+  let stepsListEl = null;
   let isOpen = false;
 
   let display = '0';
@@ -16,6 +19,8 @@
   let freshEntry = true;
   let justEvaluated = false;
   let hasError = false;
+  let lastExpr = '';
+  const steps = [];
 
   function injectStyles() {
     if (document.getElementById(STYLE_ID)) return;
@@ -67,6 +72,59 @@
         box-sizing: border-box;
       }
       #${ROOT_ID}.is-open .__oat_calc_panel { display: block; }
+      #${ROOT_ID} .__oat_calc_steps_wrap {
+        display: none;
+        position: relative;
+        margin-bottom: 6px;
+      }
+      #${ROOT_ID} .__oat_calc_steps_list {
+        max-height: 64px;
+        overflow-y: auto;
+        padding: 4px 22px 4px 8px;
+        background: #f6f8fa;
+        border: 1px solid #e1e4e8;
+        border-radius: 6px;
+        font: 500 12px/1.5 ui-monospace, Consolas, monospace;
+        color: #57606a;
+        text-align: right;
+        box-sizing: border-box;
+        scrollbar-width: thin;
+      }
+      #${ROOT_ID} .__oat_calc_step {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      #${ROOT_ID} .__oat_calc_steps_clear {
+        position: absolute;
+        top: 2px;
+        right: 2px;
+        width: 18px;
+        height: 18px;
+        padding: 0;
+        border: 0;
+        border-radius: 4px;
+        background: transparent;
+        color: #9ca7b5;
+        font: 700 14px/1 system-ui, sans-serif;
+        cursor: pointer;
+      }
+      #${ROOT_ID} .__oat_calc_steps_clear:hover {
+        color: #cf222e;
+        background: #fff5f5;
+      }
+      #${ROOT_ID} .__oat_calc_expr {
+        min-height: 17px;
+        padding: 0 4px;
+        margin-bottom: 2px;
+        font: 500 12px/1.4 ui-monospace, Consolas, monospace;
+        color: #57606a;
+        text-align: right;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        box-sizing: border-box;
+      }
       #${ROOT_ID} .__oat_calc_display {
         height: 40px;
         line-height: 40px;
@@ -130,8 +188,50 @@
     return str.replace('.', ',');
   }
 
+  function opSymbol(op) {
+    return { '+': '+', '-': '−', '*': '×', '/': '÷' }[op] || op;
+  }
+
+  function getExpression() {
+    if (hasError) return lastExpr ? `${lastExpr} =` : '';
+    if (pendingOp !== null) {
+      const left = formatNumber(acc == null ? 0 : acc);
+      return freshEntry
+        ? `${left} ${opSymbol(pendingOp)}`
+        : `${left} ${opSymbol(pendingOp)} ${display}`;
+    }
+    if (justEvaluated && lastExpr) return `${lastExpr} =`;
+    if (freshEntry && display === '0') return '';
+    return display;
+  }
+
+  function addStep(text) {
+    steps.push(text);
+    if (steps.length > 50) steps.shift();
+  }
+
+  function renderSteps() {
+    if (!stepsWrapEl || !stepsListEl) return;
+    stepsListEl.innerHTML = '';
+    for (const s of steps) {
+      const line = document.createElement('div');
+      line.className = '__oat_calc_step';
+      line.textContent = s;
+      stepsListEl.appendChild(line);
+    }
+    stepsWrapEl.style.display = steps.length ? 'block' : 'none';
+    if (steps.length) stepsListEl.scrollTop = stepsListEl.scrollHeight;
+  }
+
+  function clearSteps() {
+    steps.length = 0;
+    renderSteps();
+  }
+
   function render() {
     if (displayEl) displayEl.textContent = display;
+    if (exprEl) exprEl.textContent = getExpression();
+    renderSteps();
   }
 
   function resetAll() {
@@ -141,6 +241,7 @@
     freshEntry = true;
     justEvaluated = false;
     hasError = false;
+    lastExpr = '';
     render();
   }
 
@@ -152,7 +253,8 @@
     return b;
   }
 
-  function setError() {
+  function setError(expr) {
+    if (expr) lastExpr = expr;
     display = 'Ошибка';
     hasError = true;
     acc = null;
@@ -168,6 +270,7 @@
       display = ch === ',' ? '0,' : ch;
       freshEntry = false;
       justEvaluated = false;
+      lastExpr = '';
     } else {
       if (ch === ',' && display.includes(',')) return;
       if (display === '0' && ch !== ',') display = ch;
@@ -179,16 +282,24 @@
   function inputOp(op) {
     if (hasError) return;
     if (pendingOp !== null && !freshEntry) {
+      const left = formatNumber(acc);
+      const right = display;
       const val = applyOp(acc, parseDisplay(display), pendingOp);
-      if (!Number.isFinite(val)) { setError(); return; }
+      if (!Number.isFinite(val)) {
+        setError(`${left} ${opSymbol(pendingOp)} ${right}`);
+        return;
+      }
+      const resText = formatNumber(val);
+      addStep(`${left} ${opSymbol(pendingOp)} ${right} = ${resText}`);
       acc = val;
-      display = formatNumber(val);
+      display = resText;
     } else {
       acc = parseDisplay(display);
     }
     pendingOp = op;
     freshEntry = true;
     justEvaluated = false;
+    lastExpr = '';
     render();
   }
 
@@ -199,9 +310,18 @@
       justEvaluated = true;
       return;
     }
+    const left = formatNumber(acc);
+    const right = display;
+    const expr = `${left} ${opSymbol(pendingOp)} ${right}`;
     const val = applyOp(acc, parseDisplay(display), pendingOp);
-    if (!Number.isFinite(val)) { setError(); return; }
-    display = formatNumber(val);
+    if (!Number.isFinite(val)) {
+      setError(expr);
+      return;
+    }
+    const resText = formatNumber(val);
+    addStep(`${expr} = ${resText}`);
+    lastExpr = expr;
+    display = resText;
     acc = null;
     pendingOp = null;
     freshEntry = true;
@@ -214,6 +334,7 @@
     display = formatNumber(parseDisplay(display) / 100);
     freshEntry = true;
     justEvaluated = false;
+    lastExpr = '';
     render();
   }
 
@@ -242,6 +363,27 @@
 
     const panel = document.createElement('div');
     panel.className = '__oat_calc_panel';
+
+    const stepsWrap = document.createElement('div');
+    stepsWrap.className = '__oat_calc_steps_wrap';
+    const stepsList = document.createElement('div');
+    stepsList.className = '__oat_calc_steps_list';
+    const stepsClear = document.createElement('button');
+    stepsClear.type = 'button';
+    stepsClear.className = '__oat_calc_steps_clear';
+    stepsClear.textContent = '×';
+    stepsClear.title = 'Очистить шаги';
+    stepsClear.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      clearSteps();
+    });
+    stepsWrap.append(stepsList, stepsClear);
+    panel.appendChild(stepsWrap);
+
+    const expr = document.createElement('div');
+    expr.className = '__oat_calc_expr';
+    panel.appendChild(expr);
 
     const disp = document.createElement('div');
     disp.className = '__oat_calc_display';
@@ -309,7 +451,7 @@
     root.appendChild(header);
     root.addEventListener('click', (e) => e.stopPropagation());
 
-    return { root, disp };
+    return { root, disp, expr, stepsWrap, stepsList };
   }
 
   function setOpen(open) {
@@ -345,9 +487,12 @@
     const existing = document.getElementById(ROOT_ID);
     if (existing) existing.remove();
 
-    const { root, disp } = buildWidget();
+    const { root, disp, expr, stepsWrap, stepsList } = buildWidget();
     rootEl = root;
     displayEl = disp;
+    exprEl = expr;
+    stepsWrapEl = stepsWrap;
+    stepsListEl = stepsList;
     document.body.appendChild(rootEl);
     render();
 
@@ -360,6 +505,9 @@
         rootEl = null;
       }
       displayEl = null;
+      exprEl = null;
+      stepsWrapEl = null;
+      stepsListEl = null;
       isOpen = false;
       const st = document.getElementById(STYLE_ID);
       if (st) st.remove();

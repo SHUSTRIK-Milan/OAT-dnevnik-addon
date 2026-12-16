@@ -367,8 +367,9 @@
 
     let timer = null;
     const schedule = () => {
-      clearTimeout(timer);
+      if (timer) return;
       timer = setTimeout(() => {
+        timer = null;
         try { renderButton(); } catch (e) { console.error('[OAT studentlist]', e); }
       }, 250);
     };
@@ -383,6 +384,7 @@
     window.__oatStudentListCleanup = () => {
       observer.disconnect();
       clearTimeout(timer);
+      timer = null;
       document.removeEventListener('click', onDocClick, true);
       document.removeEventListener('keydown', onKeyDown, true);
       document.removeEventListener('scroll', onScrollOrResize, true);
