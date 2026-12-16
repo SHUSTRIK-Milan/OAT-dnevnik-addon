@@ -10,6 +10,10 @@
   let popEl = null;
   let closeTimer = null;
   let openTimer = null;
+  let pinned = false;
+  let fullNames = true;
+
+  const FULL_NAMES_KEY = 'oatStudentListFullNames';
 
   // ---------- Стили ----------
   function injectStyles() {
@@ -99,14 +103,37 @@
       }
       .${POP_CLASS} .__oat_sl_status.ok { color: #1a7f37; }
       .${POP_CLASS} .__oat_sl_status.err { color: #cf222e; }
+      .${POP_CLASS} .__oat_sl_opt {
+        margin-bottom: 8px;
+      }
+      .${POP_CLASS} .__oat_sl_opt label {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 12px;
+        color: #57606a;
+        cursor: pointer;
+        user-select: none;
+      }
+      .${POP_CLASS} .__oat_sl_opt input {
+        margin: 0;
+        cursor: pointer;
+      }
     `;
     (document.head || document.documentElement).appendChild(style);
   }
 
   // ---------- Сбор студентов ----------
-  function collectTitles() {
+  function collectNames() {
     const els = document.querySelectorAll('._BhZm');
-    return [...els].map((e) => (e.getAttribute('title') || '').trim()).filter(Boolean);
+    const out = [];
+    for (const e of els) {
+      const full = (e.getAttribute('title') || '').trim();
+      const short = (e.textContent || '').replace(/\s+/g, ' ').trim();
+      const name = fullNames ? (full || short) : (short || full);
+      if (name) out.push(name);
+    }
+    return out;
   }
 
   // ---------- Поповер ----------
@@ -135,6 +162,22 @@
     row.append(collect, copy);
     pop.appendChild(row);
 
+    const opt = document.createElement('div');
+    opt.className = '__oat_sl_opt';
+    const optLabel = document.createElement('label');
+    const fullCb = document.createElement('input');
+    fullCb.type = 'checkbox';
+    fullCb.className = '__oat_sl_fullnames';
+    fullCb.checked = fullNames;
+    fullCb.addEventListener('change', () => {
+      fullNames = fullCb.checked;
+      try { chrome.storage.local.set({ [FULL_NAMES_KEY]: fullNames }); } catch {}
+      doCollect();
+    });
+    optLabel.append(fullCb, document.createTextNode(' Полное ФИО (иначе — краткое имя)'));
+    opt.appendChild(optLabel);
+    pop.appendChild(opt);
+
     const ta = document.createElement('textarea');
     ta.readOnly = true;
     ta.placeholder = 'Список студентов…';
@@ -145,12 +188,12 @@
     pop.appendChild(status);
 
     const doCollect = () => {
-      const titles = collectTitles();
+      const titles = collectNames();
       ta.value = titles.join('\n');
       copy.disabled = titles.length === 0;
       status.textContent = titles.length
         ? `Найдено: ${titles.length}`
-        : 'Студенты не найдены (нет ._BhZm с title).';
+        : 'Студенты не найдены (нет ._BhZm).';
       status.className = '__oat_sl_status' + (titles.length ? ' ok' : ' err');
     };
 
@@ -215,17 +258,19 @@
     pop.style.visibility = 'visible';
   }
 
-  function showPopover(btn) {
+  function showPopover(btn, pin) {
     clearTimeout(openTimer);
     clearTimeout(closeTimer);
     hidePopover();
 
+    pinned = !!pin;
     popEl = buildPopover(btn);
     document.body.appendChild(popEl);
     positionPopover(btn, popEl);
   }
 
   function scheduleClose() {
+    if (pinned) return;
     clearTimeout(closeTimer);
     closeTimer = setTimeout(hidePopover, 200);
   }
@@ -233,6 +278,7 @@
   function hidePopover() {
     clearTimeout(openTimer);
     clearTimeout(closeTimer);
+    pinned = false;
     if (popEl) {
       popEl.remove();
       popEl = null;
@@ -248,9 +294,24 @@
 
     btn.addEventListener('mouseenter', () => {
       clearTimeout(closeTimer);
-      openTimer = setTimeout(() => showPopover(btn), 120);
+      if (popEl) return;
+      openTimer = setTimeout(() => {
+        if (!popEl) showPopover(btn, false);
+      }, 120);
     });
     btn.addEventListener('mouseleave', scheduleClose);
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      clearTimeout(openTimer);
+      clearTimeout(closeTimer);
+      if (popEl) {
+        if (pinned) hidePopover();
+        else pinned = true;
+      } else {
+        showPopover(btn, true);
+      }
+    });
 
     return btn;
   }
@@ -274,6 +335,36 @@
 
     injectStyles();
 
+    try {
+      chrome.storage.local.get({ [FULL_NAMES_KEY]: true }, (res) => {
+        fullNames = !res || res[FULL_NAMES_KEY] !== false;
+        if (popEl) {
+          const cb = popEl.querySelector('.__oat_sl_fullnames');
+          if (cb) cb.checked = fullNames;
+          const recollect = popEl.querySelector('.__oat_sl_row button');
+          if (recollect) recollect.click();
+        }
+      });
+    } catch {}
+
+    const onDocClick = (e) => {
+      if (!popEl) return;
+      if (popEl.contains(e.target)) return;
+      if (e.target.closest && e.target.closest('.' + BTN_CLASS)) return;
+      hidePopover();
+    };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape' && popEl) hidePopover();
+    };
+    const onScrollOrResize = () => {
+      if (popEl) hidePopover();
+    };
+    document.addEventListener('click', onDocClick, true);
+    document.addEventListener('keydown', onKeyDown, true);
+    document.addEventListener('scroll', onScrollOrResize, true);
+    window.addEventListener('scroll', onScrollOrResize, true);
+    window.addEventListener('resize', onScrollOrResize);
+
     let timer = null;
     const schedule = () => {
       clearTimeout(timer);
@@ -292,6 +383,11 @@
     window.__oatStudentListCleanup = () => {
       observer.disconnect();
       clearTimeout(timer);
+      document.removeEventListener('click', onDocClick, true);
+      document.removeEventListener('keydown', onKeyDown, true);
+      document.removeEventListener('scroll', onScrollOrResize, true);
+      window.removeEventListener('scroll', onScrollOrResize, true);
+      window.removeEventListener('resize', onScrollOrResize);
       hidePopover();
       document.querySelectorAll('.' + BTN_CLASS).forEach((b) => b.remove());
       const st = document.getElementById('__oat_studentlist_style');

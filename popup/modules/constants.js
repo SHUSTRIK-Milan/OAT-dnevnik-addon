@@ -20,5 +20,6 @@ export const CONTENT_FILES = [
   'content/favorites.js',
   'content/separator.js',
   'content/studentlist.js',
+  'content/calculator.js',
   'content/init.js',
 ];

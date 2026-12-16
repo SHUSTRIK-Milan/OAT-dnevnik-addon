@@ -37,7 +37,7 @@
 
 | Функция | Где | Что делает |
 |---|---|---|
-| Список студентов | popup → «Список студентов» | Собирает `title` у всех `._BhZm`, даёт скопировать |
+| Список студентов | шапка таблицы (у «ФИО») | Кнопка «Список»: собирает `title`/имя у всех `._BhZm`, даёт скопировать; переключатель «полное ФИО / краткое имя» |
 | Автозакрытие комментария | Настройки / страница журнала | Если открыт `mark_comment_popup` без текста — ставит `.` и сохраняет |
 | Быстрый выбор типа занятия | страница журнала, попап работы | Панель кнопок (`ОТВ`, `УР`, `ЛЗ`, `ПРК`, `ЛЕК`); при выборе — подставляет префикс в тему |
 | Формат темы | popup → Настройки | Шаблон `[{тип}] {тема}` с плейсхолдерами, можно выключить |
@@ -47,7 +47,8 @@
 | Отчисленные | строки студентов | Если есть ≥1 серая ячейка **и** ≥1 обычная — бейдж `💀`, фон `person_*` серее. Полностью серая строка считается обычной |
 | Замечания + «Проставить часы» | попап часов | Замечания по занятиям до текущей даты (с учётом выбранного периода); кнопка «Проставить часы» заполняет часы (по умолчанию 2, настраивается) во все занятия без часов и показывает тост-итог |
 | «Скопировать замечания» | попап часов | Таблица замечаний (Группа, Предмет, Преподаватель, Причина `часы`/`тема`, Дата) видна всегда; кнопка копирует TSV (без заголовка; опция «с заголовком»), «Скачать CSV» сохраняет `.csv` (`;`, BOM UTF-8). Клик по строке — «мигает» жёлтым соответствующая строка планирования |
-| Кнопка «Список» у «ФИО» | шапка таблицы журнала | Квадрат «Список» рядом с «ФИО», по наведению — попап со сбором/копированием списка студентов |
+| Кнопка «Список» у «ФИО» | шапка таблицы журнала | Квадрат «Список» рядом с «ФИО»: открывается по наведению и по клику, закрывается при прокрутке/клике вне; опция «полное ФИО / краткое имя» |
+| Калькулятор часов | вместо виджета «Чаты Сферум» | Компактный сворачиваемый калькулятор в правом нижнем углу; `#sferum_chat_widget` скрывается |
 | Избранные группы | popup → Настройки | Подсветка в `#classes`, панель кнопок сверху, приоритет в `selected-group` (оранжевый фон + `order: -1`), автоскролл к избранным при открытии списка |
 | Автоскролл к избранным | popup → Настройки | Тумблер: при открытии `selected-group` список прокручивается к избранным |
 | Draggable-разделитель | между `left-view` и `right-view` | Тянем за сепаратор — меняется ширина левой панели, правая забирает остаток. Кнопки `move-left`/`move-right` остаются рабочими, кнопки стилизованы (только SVG, полупрозрачный голубой фон) |
@@ -88,7 +89,8 @@ oat-dnevnik-addon/
 │   ├── badges.js              # бейджи посещаемости + 💀 отчисленных
 │   ├── favorites.js           # избранные группы: #classes, панель, selected-group, автоскролл
 │   ├── separator.js           # draggable-разделитель left-view / right-view, стили move-кнопок
-│   ├── studentlist.js         # кнопка «Список» у «ФИО» + hover-попап сбора студентов
+│   ├── studentlist.js         # кнопка «Список» у «ФИО» + попап сбора студентов (hover/клик)
+│   ├── calculator.js          # компактный «Калькулятор часов» вместо «Чаты Сферум»
 │   └── init.js                # оркестратор: loadSettings → install всех модулей
 │
 └── popup/
@@ -124,6 +126,7 @@ oat-dnevnik-addon/
 | `oatFavoriteGroups` | `string[]` | Избранные группы (названия или ID) |
 | `oatAutoScrollFavorites` | `boolean` | Автоскролл `selected-group` к избранным (по умолчанию `true`) |
 | `oatDefaultHours` | `number` | Часы по умолчанию для кнопки «Проставить часы» (по умолчанию `2`) |
+| `oatStudentListFullNames` | `boolean` | Показывать полное ФИО в «Списке» (по умолчанию `true`; иначе краткое имя) |
 
 ---
 
@@ -137,6 +140,7 @@ window.__oatInstallStudentBadges / __oatUninstallStudentBadges / __oatIsStudentB
 window.__oatInstallFavoriteGroups / __oatUninstallFavoriteGroups / __oatIsFavoriteGroupsInstalled
 window.__oatInstallSeparatorDragger / __oatUninstallSeparatorDragger / __oatIsSeparatorDraggerInstalled
 window.__oatInstallStudentList / __oatUninstallStudentList / __oatIsStudentListInstalled
+window.__oatInstallCalculator / __oatUninstallCalculator / __oatIsCalculatorInstalled
 ```
 
 Внутренний namespace:
@@ -179,6 +183,8 @@ window.__oat
 | Строка студента | `div[data-test-id^="person_"]`, `a` (имя), `[data-test-id^="send_message_for_person_"]` |
 | Группа / предмет / преподаватель | `[data-test-id="selected-group"]`, `[data-test-id="selected-subject"]`, `[data-test-id="subject-teachers"] a` |
 | Шапка «ФИО» (для кнопки «Список») | `[data-test-id="journal-table"] thead tr:first-child th:first-child` |
+| Виджет «Чаты Сферум» (скрывается) | `#sferum_chat_widget` |
+| Калькулятор часов | `#__oat_calc_root`, `.__oat_calc_header`, `.__oat_calc_panel`, `.__oat_calc_display` |
 | Пустая ячейка часов / темы | `edit_lesson_hours_{id} > a.J2MCp`, `edit_lesson_theme_{id} > a.qJxGJ` («+» / «Добавить тему») |
 | Группы на странице журналов | `#classes a[title="Открыть журналы этой группы"]` |
 | Dropdown выбора группы | `[data-test-id="selected-group"]` |
@@ -216,7 +222,7 @@ window.__oat
 ## Заметки (для себя и будущих правок)
 
 - **Порядок в `CONTENT_FILES` и `manifest.content_scripts.js` должен совпадать**:
-  `core → journal → remarks → autoclose → workhelper → hours → badges → favorites → separator → studentlist → init`.
+  `core → journal → remarks → autoclose → workhelper → hours → badges → favorites → separator → studentlist → calculator → init`.
 - **`popup.js` намеренно пустой** — только импорты и `init*()`.
 - **`journal.js` без `install/uninstall`** — это библиотека, регистрируется через
   `OAT.loaded['journal'] = true` без `register()`.
