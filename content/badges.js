@@ -1,11 +1,33 @@
-// content/badges.js — бейджи посещаемости + 💀 отчисленных + проценты по типам
+// content/badges.js — бейджи посещаемости + 💀 отчисленных + hover-поповер
 (() => {
   const OAT = window.__oat;
   if(!OAT || OAT.loaded['badges']) return;
 
   let lastBadgesKey = '';
   const greyCache = new WeakMap();
-  let countCoveredN = true; // дефолт: как раньше — все Н считаются
+  const badgeDataMap = new WeakMap();
+
+  let popoverEl = null;
+  let activeBadge = null;
+  let activeData = null;
+  let closeTimer = null;
+  let openTimer = null;
+
+  const TYPE_PALETTE = [
+    '#4f46e5', '#0891b2', '#16a34a', '#d97706',
+    '#dc2626', '#7c3aed', '#db2777', '#0d9488',
+  ];
+
+  function clampPercent(v) {
+    let n = Number(v);
+    if(!Number.isFinite(n)) n = 50;
+    n = Math.round(n);
+    return Math.max(0, Math.min(100, n));
+  }
+
+  function getThresholdPercent() {
+    return clampPercent(OAT.settings.nAllowedPercent ?? 50);
+  }
 
   // ---------- Стили ----------
   function injectBadgeStyles() {
@@ -43,6 +65,132 @@
       }
       [data-test-id="journal-table"] thead th:first-child {
         width: 180px !important;
+      }
+
+      /* ---------- Поповер ---------- */
+      .__oat_badge_pop {
+        position: fixed;
+        z-index: 10000;
+        width: 300px;
+        max-width: 340px;
+        background: #fff;
+        border: 1px solid #d0d7de;
+        border-radius: 10px;
+        box-shadow: 0 10px 28px rgba(0,0,0,.18), 0 2px 6px rgba(0,0,0,.08);
+        padding: 12px;
+        font: 12px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+        color: #1f2328;
+        box-sizing: border-box;
+        cursor: default;
+      }
+      .__oat_badge_pop .__oat_pop_row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 6px;
+      }
+      .__oat_badge_pop .__oat_pop_n {
+        font-weight: 700;
+        font-size: 12px;
+      }
+      .__oat_badge_pop .__oat_pop_need {
+        font-weight: 700;
+        font-size: 11px;
+        color: #b45309;
+        background: rgba(255,152,0,0.14);
+        border: 1px solid rgba(255,152,0,0.45);
+        border-radius: 6px;
+        padding: 1px 6px;
+        white-space: nowrap;
+      }
+      .__oat_bar {
+        display: flex;
+        width: 100%;
+        height: 14px;
+        border-radius: 5px;
+        overflow: hidden;
+        background: #eef1f4;
+        border: 1px solid #d0d7de;
+        box-sizing: border-box;
+        margin-bottom: 8px;
+      }
+      .__oat_bar .__oat_seg {
+        height: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 9px;
+        font-weight: 800;
+        color: #fff;
+        overflow: hidden;
+        white-space: nowrap;
+        transition: width .15s ease;
+      }
+      .__oat_bar .__oat_seg_red { background: #e53935; }
+      .__oat_bar .__oat_seg_yellow { background: #fbc02d; color: #5b4500; }
+      .__oat_bar .__oat_seg_grey { background: #eef1f4; }
+      .__oat_pop_thresh {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 11px;
+        color: #57606a;
+        margin-bottom: 10px;
+      }
+      .__oat_pop_thresh input[type="range"] {
+        flex: 1 1 auto;
+        min-width: 0;
+        accent-color: #2196f3;
+      }
+      .__oat_pop_thresh input[type="number"] {
+        width: 46px;
+        padding: 2px 4px;
+        border: 1px solid #c7d0da;
+        border-radius: 4px;
+        font: inherit;
+        color: #1f2328;
+        background: #fff;
+      }
+      .__oat_pop_types {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .__oat_type_head {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 8px;
+        font-size: 11px;
+        margin-bottom: 3px;
+      }
+      .__oat_type_name {
+        font-weight: 700;
+        color: #1f2328;
+      }
+      .__oat_type_val {
+        color: #57606a;
+        white-space: nowrap;
+      }
+      .__oat_type_val b { color: #1f2328; }
+      .__oat_type_bar {
+        width: 100%;
+        height: 8px;
+        border-radius: 4px;
+        background: #eef1f4;
+        border: 1px solid #d0d7de;
+        overflow: hidden;
+        box-sizing: border-box;
+      }
+      .__oat_type_fill {
+        height: 100%;
+        border-radius: 3px;
+        transition: width .15s ease;
+      }
+      .__oat_pop_expelled {
+        font-size: 12px;
+        color: #333;
       }
     `;
     (document.head || document.documentElement).appendChild(style);
@@ -106,6 +254,294 @@
     return {bg: 'rgba(76,175,80,0.15)', border: 'rgba(76,175,80,0.45)', color: '#2e7d32'};
   }
 
+  // ---------- Поповер: контент ----------
+  function buildPopoverContent(data) {
+    const root = document.createElement('div');
+
+    if(data.isExpelled) {
+      const t = document.createElement('div');
+      t.className = '__oat_pop_expelled';
+      t.textContent = 'Отчислен (итоговая оценка скрыта)';
+      root.appendChild(t);
+      return root;
+    }
+
+    const T = data.totalCounted || 0;
+    const N = data.nCount || 0;
+    const p = getThresholdPercent();
+    const threshold = Math.floor(T * p / 100);
+    const red = Math.min(N, threshold);
+    const yellow = Math.max(0, N - threshold);
+    const grey = Math.max(0, T - N);
+    const widthPct = (v) => T > 0 ? (v / T * 100) : 0;
+    const needFix = Math.max(0, N - threshold);
+
+    const row = document.createElement('div');
+    row.className = '__oat_pop_row';
+
+    const nEl = document.createElement('div');
+    nEl.className = '__oat_pop_n';
+    nEl.textContent = `Кол-во Н: ${N}`;
+
+    const needEl = document.createElement('div');
+    needEl.className = '__oat_pop_need';
+    needEl.textContent = `Нужно исправить Н: ${needFix}`;
+    if(needFix <= 0) needEl.style.display = 'none';
+
+    row.append(nEl, needEl);
+    root.appendChild(row);
+
+    const bar = document.createElement('div');
+    bar.className = '__oat_bar __oat_n_bar';
+
+    const segRed = document.createElement('div');
+    segRed.className = '__oat_seg __oat_seg_red';
+    segRed.style.width = widthPct(red) + '%';
+    if(red > 0) segRed.textContent = String(red);
+
+    const segYellow = document.createElement('div');
+    segYellow.className = '__oat_seg __oat_seg_yellow';
+    segYellow.style.width = widthPct(yellow) + '%';
+    if(yellow > 0) segYellow.textContent = String(yellow);
+
+    const segGrey = document.createElement('div');
+    segGrey.className = '__oat_seg __oat_seg_grey';
+    segGrey.style.width = widthPct(grey) + '%';
+
+    bar.append(segRed, segYellow, segGrey);
+    root.appendChild(bar);
+
+    // Слайдер порога + ручной ввод
+    const threshRow = document.createElement('div');
+    threshRow.className = '__oat_pop_thresh';
+
+    const lab = document.createElement('span');
+    lab.textContent = 'Порог Н:';
+
+    const range = document.createElement('input');
+    range.type = 'range';
+    range.min = '0';
+    range.max = '100';
+    range.step = '1';
+    range.value = String(p);
+    range.title = 'С какого процента Н показывать необходимость исправления';
+
+    const num = document.createElement('input');
+    num.type = 'number';
+    num.min = '0';
+    num.max = '100';
+    num.step = '1';
+    num.value = String(p);
+
+    const pctSign = document.createElement('span');
+    pctSign.textContent = '%';
+
+    let saveTimer = null;
+    const saveValue = (val, immediate) => {
+      if(immediate) {
+        clearTimeout(saveTimer);
+        try { chrome.storage.local.set({oatNAllowedPercent: val}); } catch {}
+      } else {
+        clearTimeout(saveTimer);
+        saveTimer = setTimeout(() => {
+          try { chrome.storage.local.set({oatNAllowedPercent: val}); } catch {}
+        }, 250);
+      }
+    };
+
+    const apply = (raw, immediate) => {
+      if(raw === '') return;
+      const valNum = Number(raw);
+      if(!Number.isFinite(valNum)) return;
+      const val = Math.max(0, Math.min(100, Math.round(valNum)));
+      OAT.settings.nAllowedPercent = val;
+      range.value = String(val);
+      num.value = String(val);
+      updateThresholdUI();
+      saveValue(val, immediate);
+    };
+
+    range.addEventListener('input', () => apply(range.value, false));
+    range.addEventListener('change', () => apply(range.value, true));
+    num.addEventListener('input', () => apply(num.value, false));
+    num.addEventListener('change', () => apply(num.value, true));
+
+    threshRow.append(lab, range, num, pctSign);
+    root.appendChild(threshRow);
+
+    // Проценты по типам с подсчётом
+    const entries = Object.entries(data.typeStats || {});
+    if(entries.length) {
+      const list = document.createElement('div');
+      list.className = '__oat_pop_types';
+
+      entries.forEach(([type, stat], idx) => {
+        const x = stat.x || 0;
+        const y = stat.y || 0;
+        const z = x > 0 ? Math.round((y / x) * 100) : 0;
+
+        const item = document.createElement('div');
+        item.className = '__oat_type_item';
+
+        const head = document.createElement('div');
+        head.className = '__oat_type_head';
+
+        const nm = document.createElement('span');
+        nm.className = '__oat_type_name';
+        nm.textContent = type;
+
+        const val = document.createElement('span');
+        val.className = '__oat_type_val';
+        if(x > 0) {
+          val.innerHTML = `<b>${z}%</b> (${y}/${x})`;
+        } else {
+          val.textContent = '— (0 зан.)';
+        }
+
+        head.append(nm, val);
+
+        const tbar = document.createElement('div');
+        tbar.className = '__oat_type_bar';
+
+        const fill = document.createElement('div');
+        fill.className = '__oat_type_fill';
+        fill.style.width = (x > 0 ? z : 0) + '%';
+        fill.style.background = TYPE_PALETTE[idx % TYPE_PALETTE.length];
+
+        tbar.appendChild(fill);
+        item.append(head, tbar);
+        list.appendChild(item);
+      });
+
+      root.appendChild(list);
+    }
+
+    return root;
+  }
+
+  function updateThresholdUI() {
+    if(!popoverEl || !activeData || activeData.isExpelled) return;
+
+    const T = activeData.totalCounted || 0;
+    const N = activeData.nCount || 0;
+    const p = getThresholdPercent();
+    const threshold = Math.floor(T * p / 100);
+    const needFix = Math.max(0, N - threshold);
+    const red = Math.min(N, threshold);
+    const yellow = Math.max(0, N - threshold);
+    const grey = Math.max(0, T - N);
+    const widthPct = (v) => T > 0 ? (v / T * 100) : 0;
+
+    const needEl = popoverEl.querySelector('.__oat_pop_need');
+    if(needEl) {
+      needEl.textContent = `Нужно исправить Н: ${needFix}`;
+      needEl.style.display = needFix > 0 ? '' : 'none';
+    }
+
+    const segRed = popoverEl.querySelector('.__oat_seg_red');
+    const segYellow = popoverEl.querySelector('.__oat_seg_yellow');
+    const segGrey = popoverEl.querySelector('.__oat_seg_grey');
+
+    if(segRed) {
+      segRed.style.width = widthPct(red) + '%';
+      segRed.textContent = red > 0 ? String(red) : '';
+    }
+    if(segYellow) {
+      segYellow.style.width = widthPct(yellow) + '%';
+      segYellow.textContent = yellow > 0 ? String(yellow) : '';
+    }
+    if(segGrey) {
+      segGrey.style.width = widthPct(grey) + '%';
+    }
+  }
+
+  function syncThresholdInputs() {
+    if(!popoverEl) return;
+    const p = getThresholdPercent();
+    const range = popoverEl.querySelector('input[type="range"]');
+    const num = popoverEl.querySelector('input[type="number"]');
+    if(range && document.activeElement !== range) range.value = String(p);
+    if(num && document.activeElement !== num) num.value = String(p);
+    updateThresholdUI();
+  }
+
+  function positionPopover(badge) {
+    if(!popoverEl) return;
+
+    const r = badge.getBoundingClientRect();
+    popoverEl.style.visibility = 'hidden';
+    popoverEl.style.left = '0px';
+    popoverEl.style.top = '0px';
+
+    const pw = popoverEl.offsetWidth || 300;
+    const ph = popoverEl.offsetHeight || 0;
+
+    // Уходим вправо от бейджа
+    let left = r.left;
+    let top = r.bottom + 6;
+
+    if(left + pw > window.innerWidth - 8) {
+      left = Math.max(8, window.innerWidth - pw - 8);
+    }
+    if(left < 8) left = 8;
+
+    if(top + ph > window.innerHeight - 8) {
+      top = r.top - ph - 6;
+      if(top < 8) top = Math.max(8, window.innerHeight - ph - 8);
+    }
+
+    popoverEl.style.left = left + 'px';
+    popoverEl.style.top = top + 'px';
+    popoverEl.style.visibility = 'visible';
+  }
+
+  function showPopover(badge) {
+    const data = badgeDataMap.get(badge);
+    if(!data) return;
+
+    activeBadge = badge;
+    activeData = data;
+
+    if(!popoverEl) {
+      popoverEl = document.createElement('div');
+      popoverEl.className = '__oat_badge_pop';
+
+      popoverEl.addEventListener('mouseenter', () => {
+        clearTimeout(closeTimer);
+      });
+      popoverEl.addEventListener('mouseleave', () => {
+        scheduleClose();
+      });
+      popoverEl.addEventListener('click', (e) => e.stopPropagation());
+
+      document.body.appendChild(popoverEl);
+    }
+
+    popoverEl.innerHTML = '';
+    popoverEl.appendChild(buildPopoverContent(data));
+    popoverEl.style.visibility = 'hidden';
+    popoverEl.style.display = 'block';
+    positionPopover(badge);
+  }
+
+  function hidePopover() {
+    clearTimeout(openTimer);
+    clearTimeout(closeTimer);
+    if(popoverEl) {
+      popoverEl.remove();
+      popoverEl = null;
+    }
+    activeBadge = null;
+    activeData = null;
+  }
+
+  function scheduleClose() {
+    clearTimeout(closeTimer);
+    closeTimer = setTimeout(() => {
+      hidePopover();
+    }, 150);
+  }
+
   // ---------- Рендер ----------
   function renderStudentBadges() {
     const journalTable = document.querySelector('[data-test-id="journal-table"]');
@@ -121,6 +557,7 @@
 
     const totalCounted = counted.filter(Boolean).length;
     if(totalCounted === 0) {
+      hidePopover();
       document.querySelectorAll('.__oat_absence_badge').forEach(b => b.remove());
       document.querySelectorAll('.__oat_expelled_skull').forEach(s => s.remove());
       document.querySelectorAll('.__oat_transferred_icon').forEach(i => i.remove());
@@ -149,10 +586,19 @@
     }
     const canDetectExpelled = anyWhiteWorkCell;
 
+    // Список типов с включённым «Подсчётом» (уникальный, с сохранением порядка)
+    const countedTypesList = [];
+    const countedSeen = new Set();
+    for(const raw of (OAT.settings.countedTypes || [])) {
+      const t = String(raw || '').trim();
+      if(t && !countedSeen.has(t)) {
+        countedSeen.add(t);
+        countedTypesList.push(t);
+      }
+    }
+
     const badgesData = [];
     const stateKey = [];
-
-    const countedSet = new Set(OAT.settings.countedTypes || []);
 
     for(const row of rows) {
       const personCell = row.querySelector('div[data-test-id^="person_"]');
@@ -167,16 +613,15 @@
       );
 
       let nCount = 0;
-      let hasGrey = false;
 
       // Статистика по типам с подсчётом: { "ОТВ": { x, y }, ... }
       const typeStats = {};
+      for(const t of countedTypesList) typeStats[t] = {x: 0, y: 0};
 
       for(let i = 0; i < markCells.length; i++) {
         const cell = markCells[i];
-        if(isGreyCell(cell)) hasGrey = true;
 
-        // --- Н-ки (без изменений) ---
+        // --- Н-ки ---
         if(i < counted.length && counted[i] && isAbsentCell(cell)) {
           const skipCovered = !OAT.settings.countCoveredN && cellHasPositiveMark(cell);
           if(!skipCovered) nCount++;
@@ -185,22 +630,12 @@
         // --- Проценты по типам (только counted-столбцы и типы из countedSet) ---
         if(i < counted.length && counted[i] && i < types.length) {
           const type = types[i];
-          if(type && countedSet.has(type)) {
+          if(type && countedSeen.has(type)) {
             if(!typeStats[type]) typeStats[type] = {x: 0, y: 0};
             typeStats[type].x++;
             if(cellHasPositiveMark(cell)) typeStats[type].y++;
           }
         }
-      }
-
-      // Строки для тултипа: "ОТВ: 66%"
-      const percentLines = [];
-      const percentKeyParts = [];
-      for(const [type, stat] of Object.entries(typeStats)) {
-        if(stat.x === 0) continue;
-        const z = Math.round((stat.y / stat.x) * 100);
-        percentLines.push(`${type}: ${z}%`);
-        percentKeyParts.push(`${type}:${z}`);
       }
 
       let finalCell = row.querySelector('td[data-test-id*="final"], td[data-test-id*="summary"]');
@@ -214,25 +649,35 @@
       // Отчислен: итоговая серая, и мы видим свои клетки.
       const isExpelled = canDetectExpelled && finalIsGrey;
 
-      // Переведён: итоговая белая (учится), но часть работ серая
-      const isTransferred = canDetectExpelled && !isExpelled && hasGrey;
-
       const percent = Math.max(
         0,
         Math.min(100, Math.round(((totalCounted - nCount) / totalCounted) * 100))
       );
 
+      const typeKey = countedTypesList
+        .map(t => `${t}:${typeStats[t].x}:${typeStats[t].y}`)
+        .join(',');
+
       stateKey.push(
-        `${studentId}:${nCount}:${percent}:${isExpelled ? 1 : 0}:${isTransferred ? 1 : 0}:${percentKeyParts.join(',')}`
+        `${studentId}:${nCount}:${percent}:${totalCounted}:${isExpelled ? 1 : 0}:${typeKey}`
       );
-      badgesData.push({personCell, nCount, percent, isExpelled, isTransferred, percentLines});
+
+      const dataObj = {
+        studentId,
+        nCount,
+        totalCounted,
+        isExpelled,
+        typeStats,
+      };
+
+      badgesData.push({personCell, nCount, percent, isExpelled, dataObj});
     }
 
     const key = stateKey.join('|');
     if(key === lastBadgesKey) return;
     lastBadgesKey = key;
 
-    for(const {personCell, nCount, percent, isExpelled, isTransferred, percentLines} of badgesData) {
+    for(const {personCell, nCount, percent, isExpelled, dataObj} of badgesData) {
       // ---- Основной бейдж (процент или 💀) ----
       let badge = personCell.querySelector('.__oat_absence_badge');
       if(!badge) {
@@ -264,6 +709,16 @@
 
         badge.addEventListener('click', (e) => e.stopPropagation());
 
+        badge.addEventListener('mouseenter', () => {
+          clearTimeout(closeTimer);
+          clearTimeout(openTimer);
+          openTimer = setTimeout(() => showPopover(badge), 50);
+        });
+        badge.addEventListener('mouseleave', () => {
+          clearTimeout(openTimer);
+          scheduleClose();
+        });
+
         const sendEl = personCell.querySelector('[data-test-id^="send_message_for_person_"]');
         if(sendEl) {
           sendEl.insertAdjacentElement('beforebegin', badge);
@@ -274,13 +729,14 @@
         }
       }
 
+      badgeDataMap.set(badge, dataObj);
+
       if(isExpelled) {
         personCell.classList.add('__oat_expelled_person');
         badge.style.background = 'rgba(0,0,0,0.06)';
         badge.style.border = '1px solid rgba(0,0,0,0.25)';
         badge.style.color = '#333';
         badge.textContent = '💀';
-        badge.title = 'Отчислен (итоговая оценка скрыта)';
       } else {
         personCell.classList.remove('__oat_expelled_person');
         const colors = getBadgeColors(percent);
@@ -288,67 +744,38 @@
         badge.style.border = `1px solid ${colors.border}`;
         badge.style.color = colors.color;
         badge.textContent = `${percent}%`;
-        const maxNFor50 = Math.floor(totalCounted * 0.5);
-        const needFix = Math.max(0, nCount - maxNFor50);
-
-        let title = `Кол-во Н: ${nCount}`;
-        if(needFix > 0) title += `\nНужно исправить Н: ${needFix}`;
-        if(percentLines.length > 0) {
-          title += '\n' + percentLines.join('\n');
-        }
-        badge.title = title;
       }
 
-      // ---- Маленький значок ⇄ для переведённых (в углу бейджа, вне потока) ----
-      let transferIcon = personCell.querySelector('.__oat_transferred_icon');
-      if(isTransferred) {
-        if(!transferIcon) {
-          transferIcon = document.createElement('span');
-          transferIcon.className = '__oat_transferred_icon';
-          transferIcon.textContent = '⇄';
-          transferIcon.title = 'Переведён';
-          transferIcon.style.cssText =
-            'position:absolute !important;' +
-            'top:-6px !important;' +
-            'right:-6px !important;' +
-            'display:inline-flex !important;' +
-            'align-items:center !important;' +
-            'justify-content:center !important;' +
-            'width:14px !important;' +
-            'min-width:14px !important;' +
-            'max-width:14px !important;' +
-            'height:14px !important;' +
-            'min-height:14px !important;' +
-            'max-height:14px !important;' +
-            'padding:0 !important;' +
-            'margin:0 !important;' +
-            'border-radius:50% !important;' +
-            'font-size:9px !important;' +
-            'font-weight:700 !important;' +
-            'line-height:1 !important;' +
-            'cursor:help !important;' +
-            'font-family:system-ui,-apple-system,"Segoe UI",sans-serif !important;' +
-            'box-sizing:border-box !important;' +
-            'text-align:center !important;' +
-            'background:rgba(33,150,243,0.14) !important;' +
-            'border:1px solid rgba(33,150,243,0.5) !important;' +
-            'color:#1565c0 !important;' +
-            'z-index:2 !important;';
+      // Убираем нативный title, чтобы не дублировать поповер
+      badge.removeAttribute('title');
 
-          transferIcon.addEventListener('click', (e) => e.stopPropagation());
-
-          // ВАЖНО: значок — ребёнок badge, а не сосед.
-          // Он абсолютный → из потока выпадает → бейдж и % не сдвигаются.
-          badge.appendChild(transferIcon);
-        }
-      } else if(transferIcon) {
-        transferIcon.remove();
-      }
+      // Чистим возможные остатки старой логики «переведённых»
+      const oldTransfer = personCell.querySelector('.__oat_transferred_icon');
+      if(oldTransfer) oldTransfer.remove();
 
       const oldSkull = personCell.querySelector('.__oat_expelled_skull');
       if(oldSkull) oldSkull.remove();
       const linkEl = personCell.querySelector('a');
       if(linkEl) linkEl.classList.remove('__oat_expelled_name');
+    }
+
+    // Если поповер открыт — обновляем его под новые данные
+    if(popoverEl && activeBadge) {
+      if(!activeBadge.isConnected) {
+        hidePopover();
+      } else {
+        const nd = badgeDataMap.get(activeBadge);
+        if(nd) {
+          activeData = nd;
+          if(!popoverEl.contains(document.activeElement)) {
+            popoverEl.innerHTML = '';
+            popoverEl.appendChild(buildPopoverContent(nd));
+            positionPopover(activeBadge);
+          } else {
+            updateThresholdUI();
+          }
+        }
+      }
     }
   }
 
@@ -366,12 +793,31 @@
     };
     window.__oatBadgesRebuild = schedule;
 
-    const observer = new MutationObserver(schedule);
+    const observer = new MutationObserver((muts) => {
+      const pe = popoverEl;
+      if(pe && muts.length && muts.every(m => m.target === pe || pe.contains(m.target))) return;
+      schedule();
+    });
     observer.observe(document.documentElement, {childList: true, subtree: true});
+
+    const onViewportChange = () => {
+      if(popoverEl) hidePopover();
+    };
+    const onKeyDown = (e) => {
+      if(e.key === 'Escape' && popoverEl) hidePopover();
+    };
+
+    window.addEventListener('scroll', onViewportChange, true);
+    window.addEventListener('resize', onViewportChange);
+    document.addEventListener('keydown', onKeyDown, true);
 
     window.__oatBadgesCleanup = () => {
       observer.disconnect();
       clearTimeout(timer);
+      window.removeEventListener('scroll', onViewportChange, true);
+      window.removeEventListener('resize', onViewportChange);
+      document.removeEventListener('keydown', onKeyDown, true);
+      hidePopover();
       document.querySelectorAll('.__oat_absence_badge').forEach(b => b.remove());
       document.querySelectorAll('.__oat_expelled_skull').forEach(s => s.remove());
       document.querySelectorAll('.__oat_transferred_icon').forEach(i => i.remove());
@@ -400,7 +846,12 @@
     install: installStudentBadges,
     uninstall: uninstallStudentBadges,
     isInstalled: () => !!window.__oatBadgesInstalled,
-    onStorageChange: () => {
+    onStorageChange: (changes) => {
+      if(changes && changes.oatNAllowedPercent) {
+        if(popoverEl && activeData) {
+          syncThresholdInputs();
+        }
+      }
       if(window.__oatBadgesRebuild) window.__oatBadgesRebuild();
     },
   });

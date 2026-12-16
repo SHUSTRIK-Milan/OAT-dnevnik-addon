@@ -14,8 +14,8 @@
       favoriteGroups: [],
       autoScrollFavorites: true,
       countCoveredN: true,
-      countCoveredN: true,
       countedTypes: [],
+      nAllowedPercent: 50,
     },
     modules: [],
     loaded: {},
@@ -36,6 +36,7 @@
           oatFavoriteGroups: [],
           oatAutoScrollFavorites: true,
           oatCountCoveredN: true,
+          oatNAllowedPercent: 50,
           oatCountedTypes: [],
         }, (res) => {
           OAT.settings.shortcuts = (res.oatShortcuts || [])
@@ -49,6 +50,10 @@
             .map(s => String(s || '').trim()).filter(Boolean);
           OAT.settings.autoScrollFavorites = res.oatAutoScrollFavorites !== false;
           OAT.settings.countCoveredN = res.oatCountCoveredN !== false;
+          const nAllowedRaw = Number(res.oatNAllowedPercent);
+          OAT.settings.nAllowedPercent = Number.isFinite(nAllowedRaw)
+            ? Math.max(0, Math.min(100, Math.round(nAllowedRaw)))
+            : 50;
           OAT.settings.countedTypes = (res.oatCountedTypes || [])
             .map(s => String(s || '').trim()).filter(Boolean);
           resolve();
@@ -128,6 +133,13 @@
         if (changes.oatCountedTypes) {
           OAT.settings.countedTypes = (changes.oatCountedTypes.newValue || [])
             .map(s => String(s || '').trim()).filter(Boolean);
+          any = true;
+        }
+        if (changes.oatNAllowedPercent) {
+          const raw = Number(changes.oatNAllowedPercent.newValue);
+          OAT.settings.nAllowedPercent = Number.isFinite(raw)
+            ? Math.max(0, Math.min(100, Math.round(raw)))
+            : 50;
           any = true;
         }
 
