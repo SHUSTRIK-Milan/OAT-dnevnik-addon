@@ -274,6 +274,101 @@
         line-height: 1.4;
         white-space: nowrap;
       }
+
+      /* Блок «Замечания» */
+      .${POPOVER_CLASS} .__oat_remarks_card {
+        padding: 10px 12px;
+        border-radius: 8px;
+        background: rgba(47, 128, 237, 0.08);
+        border-left: 3px solid #2F80ED;
+        margin-top: 12px;
+      }
+      .${POPOVER_CLASS} .__oat_remarks_title {
+        font-size: 11px;
+        font-weight: 800;
+        color: #0d47a1;
+        text-transform: uppercase;
+        letter-spacing: .4px;
+        margin-bottom: 4px;
+      }
+      .${POPOVER_CLASS} .__oat_remarks_summary {
+        font-size: 13px;
+        color: #1f2328;
+        margin-bottom: 8px;
+      }
+      .${POPOVER_CLASS} .__oat_remarks_btns {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .${POPOVER_CLASS} .__oat_remarks_btns button {
+        padding: 6px 10px;
+        border: 1px solid #2F80ED;
+        border-radius: 6px;
+        background: #fff;
+        color: #0d47a1;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        font-family: inherit;
+        line-height: 1.3;
+      }
+      .${POPOVER_CLASS} .__oat_remarks_btns button:hover {
+        background: #e3f0ff;
+      }
+      .${POPOVER_CLASS} .__oat_remarks_btns button:disabled {
+        opacity: .6;
+        cursor: default;
+      }
+      .${POPOVER_CLASS} .__oat_remarks_btns button.__oat_fill_hours_btn {
+        background: #2F80ED;
+        color: #fff;
+      }
+      .${POPOVER_CLASS} .__oat_remarks_btns button.__oat_fill_hours_btn:hover {
+        background: #1976d2;
+      }
+      .${POPOVER_CLASS} .__oat_remarks_preview {
+        margin-top: 8px;
+        max-height: 140px;
+        overflow-y: auto;
+        overflow-x: hidden;
+        border: 1px solid #c7d0da;
+        border-radius: 6px;
+        background: #fff;
+      }
+      .${POPOVER_CLASS} .__oat_remarks_table {
+        width: 100%;
+        border-collapse: collapse;
+        table-layout: fixed;
+        font-size: 10px;
+        line-height: 1.3;
+      }
+      .${POPOVER_CLASS} .__oat_remarks_table th,
+      .${POPOVER_CLASS} .__oat_remarks_table td {
+        padding: 3px 4px;
+        border-bottom: 1px solid #d8e2ee;
+        text-align: left;
+        vertical-align: top;
+        word-break: break-word;
+        overflow-wrap: anywhere;
+      }
+      .${POPOVER_CLASS} .__oat_remarks_table th {
+        font-weight: 700;
+        color: #0d47a1;
+        background: #eaf3ff;
+        position: sticky;
+        top: 0;
+      }
+      .${POPOVER_CLASS} .__oat_remarks_table tr:last-child td {
+        border-bottom: none;
+      }
+      .${POPOVER_CLASS} .__oat_remarks_status {
+        margin-top: 6px;
+        font-size: 11px;
+        color: #57606a;
+      }
+      .${POPOVER_CLASS} .__oat_remarks_status.ok { color: #1a7f37; }
+
       tr[data-test-id^="lesson_planning_row_"].__oat_cancelled_row,
       tr[data-test-id^="lesson_planning_row_"].__oat_cancelled_row > td {
         background: rgba(220, 38, 38, 0.08) !important;
@@ -451,6 +546,131 @@
     return wrap;
   }
 
+  function buildRemarksSection() {
+    if (!OAT.remarks) return null;
+    const { total, hours, theme } = OAT.remarks.getRemarksSummary();
+    if (total === 0) return null;
+
+    const card = document.createElement('div');
+    card.className = '__oat_remarks_card';
+
+    const title = document.createElement('div');
+    title.className = '__oat_remarks_title';
+    title.textContent = `Замечания (${total})`;
+    card.appendChild(title);
+
+    const summary = document.createElement('div');
+    summary.className = '__oat_remarks_summary';
+    summary.textContent = `Без часов: ${hours} · Без темы: ${theme}`;
+    card.appendChild(summary);
+
+    const row = document.createElement('div');
+    row.className = '__oat_remarks_btns';
+
+    const status = document.createElement('div');
+    status.className = '__oat_remarks_status';
+    card.appendChild(status);
+
+    if (hours > 0) {
+      const fillBtn = document.createElement('button');
+      fillBtn.type = 'button';
+      fillBtn.className = '__oat_fill_hours_btn';
+      fillBtn.textContent = 'Проставить часы';
+      fillBtn.title = `Заполнить часы (${OAT.remarks.getDefaultHours()}) во всех занятиях без часов до текущей даты`;
+      fillBtn.addEventListener('click', async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        fillBtn.disabled = true;
+        fillBtn.textContent = 'Проставляю…';
+        status.textContent = '';
+        status.className = '__oat_remarks_status';
+        try {
+          const res = await OAT.remarks.fillHours();
+          const done = res.done || 0;
+          const failed = res.failed || 0;
+          fillBtn.textContent = `Проставить часы (готово: ${done})`;
+          status.textContent = failed
+            ? `Заполнено: ${done}, не удалось: ${failed}`
+            : `Заполнено: ${done}`;
+          status.className = '__oat_remarks_status ok';
+        } catch (err) {
+          fillBtn.textContent = 'Проставить часы';
+          status.textContent = 'Ошибка: ' + (err && err.message ? err.message : err);
+          status.className = '__oat_remarks_status';
+        } finally {
+          fillBtn.disabled = false;
+        }
+      });
+      row.appendChild(fillBtn);
+    }
+
+    const genBtn = document.createElement('button');
+    genBtn.type = 'button';
+    genBtn.className = '__oat_gen_remarks_btn';
+    genBtn.textContent = 'Сформировать замечания';
+    genBtn.title = 'Сформировать таблицу (Группа, Предмет, Преподаватель, Причина, Дата) и скопировать в буфер';
+    genBtn.addEventListener('click', async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const rowsTsv = OAT.remarks.buildRemarksTSV();       // копируем без заголовка
+      const { header, rows } = OAT.remarks.getRemarksTable();
+
+      let wrap = card.querySelector('.__oat_remarks_preview');
+      if (!wrap) {
+        wrap = document.createElement('div');
+        wrap.className = '__oat_remarks_preview';
+        wrap.title = 'Колонки: Группа, Предмет, Преподаватель, Причина, Дата';
+        card.appendChild(wrap);
+      }
+      wrap.innerHTML = '';
+
+      const table = document.createElement('table');
+      table.className = '__oat_remarks_table';
+
+      const colgroup = document.createElement('colgroup');
+      [14, 20, 21, 24, 21].forEach((pct) => {
+        const col = document.createElement('col');
+        col.style.width = pct + '%';
+        colgroup.appendChild(col);
+      });
+      table.appendChild(colgroup);
+
+      const thead = document.createElement('thead');
+      const headTr = document.createElement('tr');
+      for (const h of header) {
+        const th = document.createElement('th');
+        th.textContent = h;
+        headTr.appendChild(th);
+      }
+      thead.appendChild(headTr);
+      table.appendChild(thead);
+
+      const tbody = document.createElement('tbody');
+      for (const row of rows) {
+        const tr = document.createElement('tr');
+        for (const cell of row) {
+          const td = document.createElement('td');
+          td.textContent = cell;
+          tr.appendChild(td);
+        }
+        tbody.appendChild(tr);
+      }
+      table.appendChild(tbody);
+      wrap.appendChild(table);
+      wrap.style.display = 'block';
+
+      const copied = await OAT.remarks.copyText(rowsTsv);
+      status.textContent = copied
+        ? 'Скопировано в буфер без заголовка (вставьте в Excel)'
+        : 'Не удалось скопировать автоматически — выделите таблицу и нажмите Ctrl+C';
+      status.className = '__oat_remarks_status' + (copied ? ' ok' : '');
+    });
+    row.appendChild(genBtn);
+
+    card.appendChild(row);
+    return card;
+  }
+
   function buildPopoverContent(data) {
     const root = document.createElement('div');
 
@@ -527,6 +747,10 @@
 
       root.appendChild(card);
     }
+
+    // Блок «Замечания» + кнопки «Проставить часы» / «Сформировать замечания»
+    const remarksSection = buildRemarksSection();
+    if (remarksSection) root.appendChild(remarksSection);
 
     return root;
   }

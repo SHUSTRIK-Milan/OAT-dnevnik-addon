@@ -22,13 +22,14 @@
       "js": [
         "content/core.js",
         "content/journal.js",
+        "content/remarks.js",
         "content/autoclose.js",
         "content/workhelper.js",
         "content/hours.js",
         "content/badges.js",
         "content/favorites.js",
-        "content/favorites.js",
         "content/separator.js",
+        "content/studentlist.js",
         "content/init.js"
       ],
       "run_at": "document_idle"

@@ -16,6 +16,7 @@
       countCoveredN: true,
       countedTypes: [],
       nAllowedPercent: 50,
+      defaultHours: 2,
     },
     modules: [],
     loaded: {},
@@ -38,6 +39,7 @@
           oatCountCoveredN: true,
           oatNAllowedPercent: 50,
           oatCountedTypes: [],
+          oatDefaultHours: 2,
         }, (res) => {
           OAT.settings.shortcuts = (res.oatShortcuts || [])
             .map(s => String(s || '').trim()).filter(Boolean);
@@ -56,6 +58,8 @@
             : 50;
           OAT.settings.countedTypes = (res.oatCountedTypes || [])
             .map(s => String(s || '').trim()).filter(Boolean);
+          const dhRaw = Number(res.oatDefaultHours);
+          OAT.settings.defaultHours = Number.isFinite(dhRaw) && dhRaw > 0 ? dhRaw : 2;
           resolve();
         });
       } catch {
@@ -140,6 +144,11 @@
           OAT.settings.nAllowedPercent = Number.isFinite(raw)
             ? Math.max(0, Math.min(100, Math.round(raw)))
             : 50;
+          any = true;
+        }
+        if (changes.oatDefaultHours) {
+          const raw = Number(changes.oatDefaultHours.newValue);
+          OAT.settings.defaultHours = Number.isFinite(raw) && raw > 0 ? raw : 2;
           any = true;
         }
 

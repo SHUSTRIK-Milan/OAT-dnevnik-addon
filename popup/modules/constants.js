@@ -7,16 +7,18 @@ export const DEFAULT_FAVORITE_GROUPS = [];
 export const DEFAULT_AUTO_SCROLL_FAVORITES = true;
 export const DEFAULT_COUNT_COVERED_N = true;
 export const DEFAULT_COUNTED_TYPES = [];
+export const DEFAULT_HOURS = 2;
 
 export const CONTENT_FILES = [
   'content/core.js',
   'content/journal.js',
+  'content/remarks.js',
   'content/autoclose.js',
   'content/workhelper.js',
   'content/hours.js',
   'content/badges.js',
   'content/favorites.js',
-  'content/favorites.js',
   'content/separator.js',
+  'content/studentlist.js',
   'content/init.js',
 ];

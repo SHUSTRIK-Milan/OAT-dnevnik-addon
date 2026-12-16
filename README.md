@@ -45,6 +45,9 @@
 | Подсчёт часов | шапка журнала | Компактная пилюля `84 ч` + `!`, по клику — поповер: период дат, крупный итог, разбивка по типам, блок «Пропущено» (без темы / без часов) со сворачиваемым списком дат |
 | Бейджи посещаемости | строки студентов | Бейдж `Y%` (посещаемость). Цвет: ≤10 серый, ≤25 тёмно-красный, ≤50 красный, ≤75 оранжевый, ≤100 зелёный. Тултип: `Кол-во Н: X` + `Нужно исправить Н: N` (если Y < 50%) |
 | Отчисленные | строки студентов | Если есть ≥1 серая ячейка **и** ≥1 обычная — бейдж `💀`, фон `person_*` серее. Полностью серая строка считается обычной |
+| Замечания + «Проставить часы» | попап часов | Кнопка «Проставить часы» заполняет часы (по умолчанию 2, настраивается) во все занятия **без часов до текущей даты** |
+| «Сформировать замечания» | попап часов | TSV для Excel (без строки заголовка): Группа, Предмет, Преподаватель, Причина (`часы`/`тема`), Дата — копируется в буфер |
+| Кнопка «Список» у «ФИО» | шапка таблицы журнала | Квадрат «Список» рядом с «ФИО», по наведению — попап со сбором/копированием списка студентов |
 | Избранные группы | popup → Настройки | Подсветка в `#classes`, панель кнопок сверху, приоритет в `selected-group` (оранжевый фон + `order: -1`), автоскролл к избранным при открытии списка |
 | Автоскролл к избранным | popup → Настройки | Тумблер: при открытии `selected-group` список прокручивается к избранным |
 | Draggable-разделитель | между `left-view` и `right-view` | Тянем за сепаратор — меняется ширина левой панели, правая забирает остаток. Кнопки `move-left`/`move-right` остаются рабочими, кнопки стилизованы (только SVG, полупрозрачный голубой фон) |
@@ -78,12 +81,14 @@ oat-dnevnik-addon/
 ├── content/                   # порядок загрузки важен (см. manifest content_scripts.js)
 │   ├── core.js                # namespace __oat, settings, loadSettings, register(), installStorageListener, utils
 │   ├── journal.js             # даты, типы столбцов, темы, часы, resolveColumnLessons, учтённые столбцы
+│   ├── remarks.js             # замечания (без часов/без темы до сегодня), авто-проставление часов, TSV-таблица
 │   ├── autoclose.js           # автозакрытие mark_comment_popup
 │   ├── workhelper.js          # быстрый выбор кода + formatTheme + applyThemePrefix
 │   ├── hours.js               # пилюля часов + попап, скрытие рекламы, подсветка отменённых строк
 │   ├── badges.js              # бейджи посещаемости + 💀 отчисленных
 │   ├── favorites.js           # избранные группы: #classes, панель, selected-group, автоскролл
 │   ├── separator.js           # draggable-разделитель left-view / right-view, стили move-кнопок
+│   ├── studentlist.js         # кнопка «Список» у «ФИО» + hover-попап сбора студентов
 │   └── init.js                # оркестратор: loadSettings → install всех модулей
 │
 └── popup/
@@ -93,12 +98,12 @@ oat-dnevnik-addon/
         ├── constants.js       # DEFAULT_* и CONTENT_FILES
         ├── storage.js         # storageGet / storageSet (Promise-обёртки)
         ├── ui.js              # setStatus, getActiveTab, ensureContent
-        ├── tabs.js            # переключение вкладок popup
-        ├── students.js        # кнопки «Собрать» / «Копировать»
-        ├── shortcuts.js       # редактор oatShortcuts
+        ├── shortcuts.js       # редактор oatShortcuts + oatCountedTypes
         ├── favoriteGroups.js  # редактор oatFavoriteGroups
         ├── themeFormat.js     # редактор oatThemeFormat + enabled
-        └── toggles.js         # тумблеры AutoClose / WorkHelper / ThemeRequired / AutoScrollFavorites
+        ├── defaultHours.js    # редактор oatDefaultHours (часы по умолчанию)
+        ├── toggles.js         # тумблеры AutoClose / WorkHelper / ThemeRequired / AutoScrollFavorites / CountCoveredN
+        └── settingsTransfer.js# экспорт/импорт настроек
 ```
 
 ---
@@ -115,6 +120,7 @@ oat-dnevnik-addon/
 | `oatRangeTo` | `string` | Конец диапазона дат (`YYYY-MM-DD`) |
 | `oatFavoriteGroups` | `string[]` | Избранные группы (названия или ID) |
 | `oatAutoScrollFavorites` | `boolean` | Автоскролл `selected-group` к избранным (по умолчанию `true`) |
+| `oatDefaultHours` | `number` | Часы по умолчанию для кнопки «Проставить часы» (по умолчанию `2`) |
 
 ---
 
@@ -127,6 +133,7 @@ window.__oatInstallHoursBlock / __oatUninstallHoursBlock / __oatIsHoursBlockInst
 window.__oatInstallStudentBadges / __oatUninstallStudentBadges / __oatIsStudentBadgesInstalled
 window.__oatInstallFavoriteGroups / __oatUninstallFavoriteGroups / __oatIsFavoriteGroupsInstalled
 window.__oatInstallSeparatorDragger / __oatUninstallSeparatorDragger / __oatIsSeparatorDraggerInstalled
+window.__oatInstallStudentList / __oatUninstallStudentList / __oatIsStudentListInstalled
 ```
 
 Внутренний namespace:
@@ -137,6 +144,8 @@ window.__oat
   .journal               // normDate, dateKeyDM, dateKeyIso, getColumnDates, getColumnDatesAndIds,
                          // getColumnTypes, collectPlanRowsByDate, isThemeFilled, getLessonHours,
                          // resolveColumnLessons, computeHoursFromJournalTable, getCountedColumnsForMarks
+  .remarks               // collectRemarks, getRemarksSummary, buildRemarksTSV, fillHours,
+                         // setLessonHours, copyText, getHeaderInfo, getDefaultHours, parseFullDate
   .utils                 // sleep, waitFor, escapeRegex
   .favorites             // applyFavoriteHighlight, applyFavoriteDropdown, scrollDropdownToTop
   .modules / .loaded     // реестр модулей и флаг загрузки
@@ -164,6 +173,9 @@ window.__oat
 | Опции выбора | `.JXvyO .oRryc` (работы), `.oRryc[data-test-id="group-list"]` (группы) |
 | Ячейки оценок | `td[data-test-id^="mark_person_{studentId}_work_"]`, `.gOWl_`, `.ZLu3X` (серая) |
 | Строка студента | `div[data-test-id^="person_"]`, `a` (имя), `[data-test-id^="send_message_for_person_"]` |
+| Группа / предмет / преподаватель | `[data-test-id="selected-group"]`, `[data-test-id="selected-subject"]`, `[data-test-id="subject-teachers"] a` |
+| Шапка «ФИО» (для кнопки «Список») | `[data-test-id="journal-table"] thead tr:first-child th:first-child` |
+| Пустая ячейка часов / темы | `edit_lesson_hours_{id} > a.J2MCp`, `edit_lesson_theme_{id} > a.qJxGJ` («+» / «Добавить тему») |
 | Группы на странице журналов | `#classes a[title="Открыть журналы этой группы"]` |
 | Dropdown выбора группы | `[data-test-id="selected-group"]` |
 | Разделитель панелей | `[data-test-id*="move-left"]`, `[data-test-id*="move-right"]`, `left-view`, `right-view` |
@@ -200,7 +212,7 @@ window.__oat
 ## Заметки (для себя и будущих правок)
 
 - **Порядок в `CONTENT_FILES` и `manifest.content_scripts.js` должен совпадать**:
-  `core → journal → autoclose → workhelper → hours → badges → favorites → separator → init`.
+  `core → journal → remarks → autoclose → workhelper → hours → badges → favorites → separator → studentlist → init`.
 - **`popup.js` намеренно пустой** — только импорты и `init*()`.
 - **`journal.js` без `install/uninstall`** — это библиотека, регистрируется через
   `OAT.loaded['journal'] = true` без `register()`.

@@ -14,63 +14,64 @@
       width: 420px;
       font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
       color: #1f2328;
-      background: #fff;
-    }
-
-    .tabs {
-      display: flex;
-      border-bottom: 1px solid #d0d7de;
       background: #f6f8fa;
     }
 
-    .tab {
-      flex: 1;
-      padding: 10px 12px;
-      border: none;
-      background: transparent;
-      font: inherit;
-      font-weight: 600;
-      color: #57606a;
-      cursor: pointer;
-      border-bottom: 2px solid transparent;
-    }
-
-    .tab:hover {
-      color: #1f2328;
-    }
-
-    .tab.active {
-      color: #1f2328;
+    .app-header {
+      padding: 12px 14px;
+      border-bottom: 1px solid #d0d7de;
       background: #fff;
-      border-bottom-color: #2196f3;
+    }
+
+    .app-title {
+      font-weight: 700;
+      font-size: 14px;
+      color: #1f2328;
+    }
+
+    .app-subtitle {
+      font-size: 11px;
+      color: #57606a;
+      margin-top: 2px;
     }
 
     .panel {
-      padding: 14px;
+      padding: 12px;
     }
 
     .hidden {
       display: none;
     }
 
-    h2 {
-      font-size: 12px;
-      margin: 14px 0 8px;
-      font-weight: 600;
-      color: #57606a;
-      text-transform: uppercase;
-      letter-spacing: .3px;
+    .card {
+      background: #fff;
+      border: 1px solid #d0d7de;
+      border-radius: 10px;
+      padding: 12px 14px;
+      margin-bottom: 12px;
+      box-shadow: 0 1px 2px rgba(27, 31, 35, .04);
     }
 
-    h2:first-child {
-      margin-top: 0;
+    .card:last-child {
+      margin-bottom: 0;
+    }
+
+    h2 {
+      font-size: 12px;
+      margin: 0 0 4px;
+      font-weight: 700;
+      color: #1f2328;
+    }
+
+    .card > .hint {
+      margin-top: 8px;
     }
 
     .row {
       display: flex;
       flex-wrap: wrap;
       gap: 8px;
-      margin-bottom: 10px;
+      margin-top: 8px;
     }
 
     button {
@@ -183,6 +184,24 @@
       color: #8c959f;
     }
 
+    .field {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 8px;
+    }
+
+    .field label {
+      flex: 0 0 auto;
+      font-weight: 600;
+      color: #1f2328;
+    }
+
+    .field .text-input.num-input {
+      flex: 0 0 80px;
+      text-align: right;
+    }
+
     .hint {
       margin: 4px 0 0;
       font-size: 11px;
@@ -200,43 +219,9 @@
 
     .shortcut-header {
       display: flex;
-      justify-content: flex-end;
-      padding-right: 32px;
-      /* примерно под ширину кнопки удаления */
-      font-size: 11px;
-      color: #57606a;
-      margin-bottom: 4px;
-    }
-
-    .shortcut-row input[type="checkbox"] {
-      flex: 0 0 auto;
-      margin: 0 4px;
-      cursor: pointer;
-    }
-
-    .shortcut-row input[type="checkbox"] {
-      flex: 0 0 16px;
-      width: 16px;
-      height: 16px;
-      margin: 0;
-      padding: 0;
-      border: none;
-      background: transparent;
-      cursor: pointer;
-    }
-
-    #shortcutsList .icon-btn {
-      flex: 0 0 28px;
-      width: 28px;
-      padding: 4px 0;
-      text-align: center;
-    }
-
-    .shortcut-header {
-      display: flex;
       align-items: center;
       gap: 6px;
-      margin-bottom: 4px;
+      margin: 8px 0 4px;
       font-size: 11px;
       color: #57606a;
     }
@@ -257,90 +242,138 @@
       content: "";
       flex: 0 0 28px;
     }
+
+    .shortcut-row input[type="checkbox"] {
+      flex: 0 0 16px;
+      width: 16px;
+      height: 16px;
+      margin: 0;
+      padding: 0;
+      border: none;
+      background: transparent;
+      cursor: pointer;
+    }
+
+    #shortcutsList .icon-btn {
+      flex: 0 0 28px;
+      width: 28px;
+      padding: 4px 0;
+      text-align: center;
+    }
   </style>
 </head>
 
 <body>
-  <div class="tabs">
-    <button class="tab active" data-tab="students">Список студентов</button>
-    <button class="tab" data-tab="settings">Настройки</button>
+  <div class="app-header">
+    <div class="app-title">OAT — настройки</div>
+    <div class="app-subtitle">Помощник для Дневник.ру</div>
   </div>
 
-  <div class="panel" id="panel-students">
-    <div class="row">
-      <button id="collect">Собрать</button>
-      <button id="copy" class="secondary" disabled>Копировать</button>
-    </div>
+  <div class="panel" id="panel-settings">
+    <!-- Быстрый выбор типа занятия -->
+    <section class="card">
+      <h2>Быстрый выбор типа занятия</h2>
+      <p class="hint">Коды кнопок быстрого выбора в попапе работы на странице журнала.</p>
+      <div class="shortcut-header">
+        <span class="shortcut-header-label">Подсчёт</span>
+      </div>
+      <div id="shortcutsList"></div>
 
-    <textarea id="out" readonly placeholder="Нажмите «Собрать», чтобы получить список студентов"></textarea>
+      <div class="row">
+        <button id="addShortcut" class="secondary">+ Добавить</button>
+        <button id="resetShortcuts" class="secondary">Сбросить</button>
+      </div>
+      <p class="hint">«Подсчёт» — учитывать этот тип при подсчёте процента в бейджах посещаемости.</p>
+
+      <div class="row">
+        <button id="workHelper" class="secondary">Быстрый выбор: выкл</button>
+      </div>
+    </section>
+
+    <!-- Избранные группы -->
+    <section class="card">
+      <h2>Избранные группы</h2>
+      <div id="favoriteGroupsList"></div>
+
+      <div class="row">
+        <button id="addFavoriteGroup" class="secondary">+ Добавить</button>
+        <button id="resetFavoriteGroups" class="secondary">Сбросить</button>
+      </div>
+      <p class="hint">
+        Название группы (например, <code>ИС314</code>) или её ID.<br>
+        На странице журналов такие группы выделяются, а ссылки дублируются сверху.
+      </p>
+
+      <div class="row">
+        <button id="autoScrollFavorites" class="secondary">Автоскролл к избранным: вкл</button>
+      </div>
+    </section>
+
+    <!-- Формат темы занятия -->
+    <section class="card">
+      <h2>Формат темы занятия</h2>
+      <div class="row">
+        <button id="themeFormatEnabled" class="secondary">Формат темы: вкл</button>
+      </div>
+      <div class="row">
+        <input id="themeFormatInput" type="text" class="text-input" placeholder="[{тип}] {тема}" />
+      </div>
+      <p class="hint">
+        Плейсхолдеры: <code>{тип}</code> — код типа, <code>{тема}</code> — текст темы.<br>
+        Примеры: <code>[{тип}] {тема}</code> → «[ЛЕК] Тема», <code>{тема} | {тип}</code> → «Тема | ЛЕК».
+      </p>
+    </section>
+
+    <!-- Часы и замечания -->
+    <section class="card">
+      <h2>Часы и замечания</h2>
+      <div class="field">
+        <label for="defaultHours">Часы по умолчанию</label>
+        <input id="defaultHours" type="number" min="0.5" max="24" step="0.5" class="text-input num-input" />
+      </div>
+      <p class="hint">
+        Значение, которое кнопка «Проставить часы» ставит в свободные занятия (без часов) до текущей даты.
+      </p>
+
+      <div class="row">
+        <button id="themeRequired" class="secondary">Тема обязательна: вкл</button>
+      </div>
+      <p class="hint">Учитывать занятия без темы при подсчёте часов (показываются как «Пропущено»).</p>
+    </section>
+
+    <!-- Посещаемость -->
+    <section class="card">
+      <h2>Посещаемость</h2>
+      <div class="row">
+        <button id="countCoveredN" class="secondary">Считать Н закрытые оценкой &gt;2: вкл</button>
+      </div>
+      <p class="hint">Учитывать пропуски «Н», закрытые положительной оценкой (&gt;2), при подсчёте бейджей.</p>
+    </section>
+
+    <!-- Комментарии -->
+    <section class="card">
+      <h2>Комментарии</h2>
+      <div class="row">
+        <button id="autoClose" class="secondary">Автозакрытие комментария: выкл</button>
+      </div>
+      <p class="hint">Автоматически закрывать пустой попап комментария к оценке.</p>
+    </section>
+
+    <!-- Резервная копия -->
+    <section class="card">
+      <h2>Резервная копия настроек</h2>
+      <div class="row">
+        <button type="button" id="exportSettings" class="secondary">Экспортировать</button>
+        <button type="button" id="importSettings" class="secondary">Импортировать</button>
+      </div>
+      <input type="file" id="importSettingsFile" accept="application/json" hidden>
+      <p class="hint">
+        Экспорт сохраняет настройки в JSON-файл.<br>
+        Импорт заменяет настройки данными из файла — на открытых вкладках дневника они применятся сразу.
+      </p>
+    </section>
 
     <div id="status" class="status"></div>
-  </div>
-
-  <div class="panel hidden" id="panel-settings">
-    <h2>Быстрый выбор типа занятия</h2>
-    <div class="shortcut-header">
-      <span class="shortcut-header-label">Подсчёт</span>
-    </div>
-    <div id="shortcutsList"></div>
-
-    <div class="row">
-      <button id="addShortcut" class="secondary">+ Добавить</button>
-      <button id="resetShortcuts" class="secondary">Сбросить</button>
-    </div>
-
-    <h2>Избранные группы</h2>
-    <div id="favoriteGroupsList"></div>
-
-    <div class="row">
-      <button id="addFavoriteGroup" class="secondary">+ Добавить</button>
-      <button id="resetFavoriteGroups" class="secondary">Сбросить</button>
-    </div>
-    <p class="hint">
-      Название группы (например, <code>ИС314</code>) или её ID.<br>
-      На странице журналов такие группы будут выделены, а ссылки продублированы сверху.
-    </p>
-
-    <h2>Формат темы занятия</h2>
-    <div class="row">
-      <button id="themeFormatEnabled" class="secondary">Формат темы: вкл</button>
-    </div>
-    <div class="row">
-      <input id="themeFormatInput" type="text" class="text-input" placeholder="[{тип}] {тема}" />
-    </div>
-    <p class="hint">
-      Плейсхолдеры: <code>{тип}</code> - код типа, <code>{тема}</code> - текст темы.<br>
-      Примеры: <code>[{тип}] {тема}</code> → «[ЛЕК] Тема», <code>{тема} | {тип}</code> → «Тема | ЛЕК».
-    </p>
-
-    <h2>Функции на странице</h2>
-    <div class="row">
-      <button id="autoClose" class="secondary">Автозакрытие комментария: выкл</button>
-    </div>
-    <div class="row">
-      <button id="workHelper" class="secondary">Быстрый выбор: выкл</button>
-    </div>
-    <div class="row">
-      <button id="themeRequired" class="secondary">Тема обязательна: вкл</button>
-    </div>
-    <div class="row">
-      <button id="autoScrollFavorites" class="secondary">Автоскролл к избранным: вкл</button>
-    </div>
-    <div class="row">
-      <button id="countCoveredN" class="secondary">Cчитать Н закрытые оценкой >2: вкл</button>
-    </div>
-
-    <h2>Резервная копия настроек</h2>
-    <div class="row">
-      <button type="button" id="exportSettings" class="secondary">Экспортировать</button>
-      <button type="button" id="importSettings" class="secondary">Импортировать</button>
-    </div>
-    <input type="file" id="importSettingsFile" accept="application/json" hidden>
-    <!-- <div id="settingsTransferStatus" class="status"></div>  -->
-    <p class="hint">
-      Экспорт сохраняет текущие настройки в JSON-файл.<br>
-      Импорт заменяет настройки данными из файла - на открытых вкладках дневника они применятся сразу.
-    </p>
   </div>
 
   <script type="module" src="./popup.js"></script>
