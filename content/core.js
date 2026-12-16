@@ -5,9 +5,9 @@
 
   const OAT = {
     settings: {
-      shortcuts: ['ОТВ', 'УР', 'ЛЗ', 'ПРК', 'ЛЕК'],
+      shortcuts: ['ОТВ', 'УР', 'ЛЕК', 'ЛЗ', 'ПрЗ', 'ПРК', 'КОНС'],
       themeFormat: '[{тип}] {тема}',
-      themeFormatEnabled: true,
+      themeFormatEnabled: false,
       themeRequired: true,
       rangeFrom: '',
       rangeTo: '',
@@ -25,9 +25,9 @@
     return new Promise((resolve) => {
       try {
         chrome.storage.local.get({
-          oatShortcuts: ['ОТВ', 'УР', 'ЛЗ', 'ПРК', 'ЛЕК'],
+          oatShortcuts: ['ОТВ', 'УР', 'ЛЕК', 'ЛЗ', 'ПрЗ', 'ПРК', 'КОНС'],
           oatThemeFormat: '[{тип}] {тема}',
-          oatThemeFormatEnabled: true,
+          oatThemeFormatEnabled: false,
           oatThemeRequired: true,
           oatRangeFrom: '',
           oatRangeTo: '',
