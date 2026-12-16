@@ -182,9 +182,15 @@
       }
       .${POPOVER_CLASS} .__oat_type_line {
         display: grid;
-        grid-template-columns: minmax(0, 1fr) 36px 16px 54px 12px 42px;
+        grid-template-columns: minmax(0, 1fr) 34px 14px 52px 12px 40px auto;
         align-items: center;
         column-gap: 4px;
+      }
+      .${POPOVER_CLASS} .__oat_type_remaining {
+        font-size: 11px;
+        color: #57606a;
+        white-space: nowrap;
+        text-align: right;
       }
       .${POPOVER_CLASS} .__oat_type_from,
       .${POPOVER_CLASS} .__oat_type_unit {
@@ -246,8 +252,14 @@
         display: flex;
         align-items: center;
         gap: 8px;
+        min-width: 0;
         font-weight: 600;
         color: #1f2328;
+      }
+      .${POPOVER_CLASS} .__oat_type_name > span:last-child {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
       }
       .${POPOVER_CLASS} .__oat_type_dot {
         display: inline-block;
@@ -1010,10 +1022,13 @@
         const pctEl = document.createElement('span');
         pctEl.className = '__oat_type_pct';
 
+        const remainingEl = document.createElement('span');
+        remainingEl.className = '__oat_type_remaining';
+
         const initial = Number(planMap[type]);
         planInput.value = (Number.isFinite(initial) && initial > 0) ? String(initial) : '';
 
-        line.append(nameWrap, hoursEl, fromEl, planInput, unitEl, pctEl);
+        line.append(nameWrap, hoursEl, fromEl, planInput, unitEl, pctEl, remainingEl);
         row.appendChild(line);
 
         const progress = document.createElement('div');
@@ -1031,6 +1046,10 @@
             pctEl.textContent = `${pct}%`;
             pctEl.style.display = '';
             pctEl.classList.toggle('is-done', pct >= 100);
+            const rem = Math.max(0, Math.round((target - hours) * 100) / 100);
+            const remText = String(rem).replace('.', ',');
+            remainingEl.textContent = `осталось: ${remText} ч`;
+            remainingEl.style.display = '';
             progress.style.display = 'block';
             progressFill.style.width = Math.max(0, Math.min(100, pct)) + '%';
             progressFill.classList.toggle('is-done', pct >= 100);
@@ -1038,6 +1057,8 @@
           } else {
             pctEl.textContent = '';
             pctEl.style.display = 'none';
+            remainingEl.textContent = '';
+            remainingEl.style.display = 'none';
             progress.style.display = 'none';
             progressFill.style.width = '0';
             progress.title = '';
