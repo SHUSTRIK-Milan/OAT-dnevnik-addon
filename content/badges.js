@@ -25,8 +25,8 @@
     return Math.max(0, Math.min(100, n));
   }
 
-  function getThresholdPercent() {
-    return clampPercent(OAT.settings.nAllowedPercent ?? 50);
+  function getMinAttendancePercent() {
+    return clampPercent(OAT.settings.minAttendancePercent ?? 50);
   }
 
   // ---------- Стили ----------
@@ -268,13 +268,14 @@
 
     const T = data.totalCounted || 0;
     const N = data.nCount || 0;
-    const p = getThresholdPercent();
-    const threshold = Math.floor(T * p / 100);
-    const red = Math.min(N, threshold);
-    const yellow = Math.max(0, N - threshold);
+    const p = getMinAttendancePercent();
+    // Допустимое число пропусков, чтобы посещаемость осталась >= p%
+    const allowedN = Math.floor(T * (100 - p) / 100);
+    const red = Math.min(N, allowedN);
+    const yellow = Math.max(0, N - allowedN);
     const grey = Math.max(0, T - N);
     const widthPct = (v) => T > 0 ? (v / T * 100) : 0;
-    const needFix = Math.max(0, N - threshold);
+    const needFix = Math.max(0, N - allowedN);
 
     const row = document.createElement('div');
     row.className = '__oat_pop_row';
@@ -316,7 +317,7 @@
     threshRow.className = '__oat_pop_thresh';
 
     const lab = document.createElement('span');
-    lab.textContent = 'Порог Н:';
+    lab.textContent = 'Мин. посещаемость:';
 
     const range = document.createElement('input');
     range.type = 'range';
@@ -324,7 +325,7 @@
     range.max = '100';
     range.step = '1';
     range.value = String(p);
-    range.title = 'С какого процента Н показывать необходимость исправления';
+    range.title = 'Минимальный процент посещаемости для получения оценки';
 
     const num = document.createElement('input');
     num.type = 'number';
@@ -340,11 +341,11 @@
     const saveValue = (val, immediate) => {
       if(immediate) {
         clearTimeout(saveTimer);
-        try { chrome.storage.local.set({oatNAllowedPercent: val}); } catch {}
+        try { chrome.storage.local.set({oatMinAttendancePercent: val}); } catch {}
       } else {
         clearTimeout(saveTimer);
         saveTimer = setTimeout(() => {
-          try { chrome.storage.local.set({oatNAllowedPercent: val}); } catch {}
+          try { chrome.storage.local.set({oatMinAttendancePercent: val}); } catch {}
         }, 250);
       }
     };
@@ -354,7 +355,7 @@
       const valNum = Number(raw);
       if(!Number.isFinite(valNum)) return;
       const val = Math.max(0, Math.min(100, Math.round(valNum)));
-      OAT.settings.nAllowedPercent = val;
+      OAT.settings.minAttendancePercent = val;
       range.value = String(val);
       num.value = String(val);
       updateThresholdUI();
@@ -424,11 +425,11 @@
 
     const T = activeData.totalCounted || 0;
     const N = activeData.nCount || 0;
-    const p = getThresholdPercent();
-    const threshold = Math.floor(T * p / 100);
-    const needFix = Math.max(0, N - threshold);
-    const red = Math.min(N, threshold);
-    const yellow = Math.max(0, N - threshold);
+    const p = getMinAttendancePercent();
+    const allowedN = Math.floor(T * (100 - p) / 100);
+    const needFix = Math.max(0, N - allowedN);
+    const red = Math.min(N, allowedN);
+    const yellow = Math.max(0, N - allowedN);
     const grey = Math.max(0, T - N);
     const widthPct = (v) => T > 0 ? (v / T * 100) : 0;
 
@@ -457,7 +458,7 @@
 
   function syncThresholdInputs() {
     if(!popoverEl) return;
-    const p = getThresholdPercent();
+    const p = getMinAttendancePercent();
     const range = popoverEl.querySelector('input[type="range"]');
     const num = popoverEl.querySelector('input[type="number"]');
     if(range && document.activeElement !== range) range.value = String(p);
@@ -847,7 +848,7 @@
     uninstall: uninstallStudentBadges,
     isInstalled: () => !!window.__oatBadgesInstalled,
     onStorageChange: (changes) => {
-      if(changes && changes.oatNAllowedPercent) {
+      if(changes && (changes.oatMinAttendancePercent || changes.oatNAllowedPercent)) {
         if(popoverEl && activeData) {
           syncThresholdInputs();
         }

@@ -18,6 +18,23 @@
   let popoverEl = null;
   let btnEl = null;
 
+  let toastEl = null;
+  let toastTimer = null;
+  function showToast(text, kind) {
+    if (!toastEl) {
+      toastEl = document.createElement('div');
+      toastEl.className = '__oat_toast';
+      document.body.appendChild(toastEl);
+    }
+    toastEl.textContent = text;
+    toastEl.className = '__oat_toast' + (kind ? ' ' + kind : '');
+    toastEl.style.display = 'block';
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      if (toastEl) toastEl.style.display = 'none';
+    }, 3000);
+  }
+
   // ---------- Стили ----------
   function injectHoursStyles() {
     if(document.getElementById('__oat_hours_style')) return;
@@ -279,14 +296,14 @@
       .${POPOVER_CLASS} .__oat_remarks_card {
         padding: 10px 12px;
         border-radius: 8px;
-        background: rgba(47, 128, 237, 0.08);
-        border-left: 3px solid #2F80ED;
+        background: rgba(255, 193, 7, 0.10);
+        border: 1.5px solid rgba(255, 193, 7, 0.85);
         margin-top: 12px;
       }
       .${POPOVER_CLASS} .__oat_remarks_title {
         font-size: 11px;
         font-weight: 800;
-        color: #0d47a1;
+        color: #8a5a00;
         text-transform: uppercase;
         letter-spacing: .4px;
         margin-bottom: 4px;
@@ -354,8 +371,8 @@
       }
       .${POPOVER_CLASS} .__oat_remarks_table th {
         font-weight: 700;
-        color: #0d47a1;
-        background: #eaf3ff;
+        color: #8a5a00;
+        background: #fff3cd;
         position: sticky;
         top: 0;
       }
@@ -368,10 +385,62 @@
         color: #57606a;
       }
       .${POPOVER_CLASS} .__oat_remarks_status.ok { color: #1a7f37; }
+      .${POPOVER_CLASS} .__oat_remarks_table tbody tr {
+        cursor: pointer;
+      }
+      .${POPOVER_CLASS} .__oat_remarks_table tbody tr:hover td {
+        background: #f0f7ff;
+      }
+      .${POPOVER_CLASS} .__oat_remarks_hdr_opt {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        font-size: 11px;
+        color: #57606a;
+        cursor: pointer;
+        user-select: none;
+      }
+      .${POPOVER_CLASS} .__oat_remarks_hdr_opt input {
+        margin: 0;
+        cursor: pointer;
+      }
+
+      /* Тост */
+      .__oat_toast {
+        position: fixed;
+        right: 16px;
+        bottom: 16px;
+        z-index: 10050;
+        display: none;
+        max-width: 340px;
+        padding: 10px 14px;
+        border-radius: 8px;
+        background: #1f2328;
+        color: #fff;
+        font: 600 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+        box-shadow: 0 8px 24px rgba(0,0,0,.25);
+        box-sizing: border-box;
+      }
+      .__oat_toast.ok { background: #1a7f37; }
+      .__oat_toast.err { background: #cf222e; }
 
       tr[data-test-id^="lesson_planning_row_"].__oat_cancelled_row,
       tr[data-test-id^="lesson_planning_row_"].__oat_cancelled_row > td {
         background: rgba(220, 38, 38, 0.08) !important;
+      }
+
+      /* Подсветка-«мигание» строки замечания */
+      @keyframes __oat_row_flash_kf {
+        0%   { background-color: rgba(255, 235, 59, 0); }
+        15%  { background-color: rgba(255, 235, 59, 0.9); }
+        40%  { background-color: rgba(255, 235, 59, 0.9); }
+        55%  { background-color: rgba(255, 235, 59, 0.1); }
+        70%  { background-color: rgba(255, 235, 59, 0.9); }
+        100% { background-color: rgba(255, 235, 59, 0); }
+      }
+      tr[data-test-id^="lesson_planning_row_"].__oat_row_flash,
+      tr[data-test-id^="lesson_planning_row_"].__oat_row_flash > td {
+        animation: __oat_row_flash_kf 1.3s ease-in-out;
       }
     `;
     (document.head || document.documentElement).appendChild(style);
@@ -391,8 +460,8 @@
     return OAT.journal.computeHoursFromJournalTable();
   }
 
-  function hasSkipped(data) {
-    return data.skippedTheme > 0 || data.skippedNoHours > 0;
+  function hasRemarks() {
+    return !!(OAT.remarks && OAT.remarks.getRemarksSummary().total > 0);
   }
 
   // ---------- Кнопка-пилюля ----------
@@ -415,13 +484,13 @@
     label.textContent = `${data.total} ч`;
     btn.appendChild(label);
 
-    if(hasSkipped(data)) {
+    if(hasRemarks()) {
       const badge = document.createElement('span');
       badge.className = '__oat_hours_badge';
       badge.textContent = '!';
-      badge.title = 'Есть пропущенные занятия — нажмите для подробностей';
+      badge.title = 'Есть замечания — нажмите для подробностей';
       btn.appendChild(badge);
-      btn.title = 'Есть пропущенные занятия — нажмите для подробностей';
+      btn.title = 'Есть замечания — нажмите для подробностей';
     } else {
       btn.title = 'Часы — нажмите для подробностей';
     }
@@ -546,30 +615,65 @@
     return wrap;
   }
 
+  function clearPeriodAndRerender() {
+    OAT.settings.rangeFrom = '';
+    OAT.settings.rangeTo = '';
+    OAT.saveRangeSettings();
+    lastHoursKey = '';
+    renderHoursBlock();
+  }
+
   function buildRemarksSection() {
     if (!OAT.remarks) return null;
-    const { total, hours, theme } = OAT.remarks.getRemarksSummary();
-    if (total === 0) return null;
+    const { total, hours, theme, periodActive, allTotal, allHours, allTheme } =
+      OAT.remarks.getRemarksSummary();
+    if (total === 0 && allTotal === 0) return null;
 
     const card = document.createElement('div');
     card.className = '__oat_remarks_card';
 
     const title = document.createElement('div');
     title.className = '__oat_remarks_title';
-    title.textContent = `Замечания (${total})`;
+    title.textContent = total > 0 ? `Замечания (${total})` : 'Замечания за период: 0';
     card.appendChild(title);
 
     const summary = document.createElement('div');
     summary.className = '__oat_remarks_summary';
-    summary.textContent = `Без часов: ${hours} · Без темы: ${theme}`;
+    if (total > 0) {
+      summary.textContent =
+        `Без часов: ${hours} · Без темы: ${theme}` +
+        (periodActive ? ' · за выбранный период' : '');
+    } else {
+      summary.textContent =
+        `За выбранный период замечаний нет. Всего вне периода: ${allTotal}` +
+        ` (без часов: ${allHours}, без темы: ${allTheme}).`;
+    }
     card.appendChild(summary);
 
-    const row = document.createElement('div');
-    row.className = '__oat_remarks_btns';
+    const topRow = document.createElement('div');
+    topRow.className = '__oat_remarks_btns';
+
+    const bottomRow = document.createElement('div');
+    bottomRow.className = '__oat_remarks_btns';
+    bottomRow.style.marginTop = '8px';
 
     const status = document.createElement('div');
     status.className = '__oat_remarks_status';
-    card.appendChild(status);
+
+    if (total === 0) {
+      const resetBtn = document.createElement('button');
+      resetBtn.type = 'button';
+      resetBtn.className = '__oat_reset_period_btn';
+      resetBtn.textContent = 'Сбросить период';
+      resetBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        clearPeriodAndRerender();
+      });
+      topRow.appendChild(resetBtn);
+      card.appendChild(topRow);
+      return card;
+    }
 
     if (hours > 0) {
       const fillBtn = document.createElement('button');
@@ -580,94 +684,148 @@
       fillBtn.addEventListener('click', async (e) => {
         e.preventDefault();
         e.stopPropagation();
+        const value = OAT.remarks.getDefaultHours();
+        const targets = OAT.remarks.collectRemarks().filter((r) => r.reason === 'часы').length;
+        if (targets === 0) return;
+
         fillBtn.disabled = true;
         fillBtn.textContent = 'Проставляю…';
-        status.textContent = '';
+        status.textContent = `Заполняю: ${targets} × ${value} ч`;
         status.className = '__oat_remarks_status';
         try {
           const res = await OAT.remarks.fillHours();
           const done = res.done || 0;
           const failed = res.failed || 0;
-          fillBtn.textContent = `Проставить часы (готово: ${done})`;
-          status.textContent = failed
-            ? `Заполнено: ${done}, не удалось: ${failed}`
-            : `Заполнено: ${done}`;
-          status.className = '__oat_remarks_status ok';
+          fillBtn.textContent = 'Проставить часы';
+          const msg = failed
+            ? `Часы проставлены: ${done}, не удалось: ${failed}`
+            : `Часы проставлены: ${done}`;
+          showToast(msg, failed ? 'err' : 'ok');
+          status.textContent = msg;
+          status.className = '__oat_remarks_status' + (failed ? '' : ' ok');
+          if (failed) {
+            console.warn('[OAT remarks] failed lesson ids:', res.failedIds || []);
+          }
         } catch (err) {
           fillBtn.textContent = 'Проставить часы';
-          status.textContent = 'Ошибка: ' + (err && err.message ? err.message : err);
+          const msg = 'Ошибка: ' + (err && err.message ? err.message : err);
+          showToast(msg, 'err');
+          status.textContent = msg;
           status.className = '__oat_remarks_status';
         } finally {
           fillBtn.disabled = false;
         }
       });
-      row.appendChild(fillBtn);
+      topRow.appendChild(fillBtn);
     }
 
-    const genBtn = document.createElement('button');
-    genBtn.type = 'button';
-    genBtn.className = '__oat_gen_remarks_btn';
-    genBtn.textContent = 'Сформировать замечания';
-    genBtn.title = 'Сформировать таблицу (Группа, Предмет, Преподаватель, Причина, Дата) и скопировать в буфер';
-    genBtn.addEventListener('click', async (e) => {
+    const headerOpt = document.createElement('label');
+    headerOpt.className = '__oat_remarks_hdr_opt';
+    headerOpt.title = 'Добавлять строку заголовка при копировании и выгрузке';
+    const headerCb = document.createElement('input');
+    headerCb.type = 'checkbox';
+    headerOpt.append(headerCb, document.createTextNode(' с заголовком'));
+
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = '__oat_gen_remarks_btn';
+    copyBtn.textContent = 'Скопировать замечания';
+    copyBtn.title = 'Скопировать таблицу (Группа, Предмет, Преподаватель, Причина, Дата) в буфер';
+    copyBtn.addEventListener('click', async (e) => {
       e.preventDefault();
       e.stopPropagation();
-      const rowsTsv = OAT.remarks.buildRemarksTSV();       // копируем без заголовка
-      const { header, rows } = OAT.remarks.getRemarksTable();
-
-      let wrap = card.querySelector('.__oat_remarks_preview');
-      if (!wrap) {
-        wrap = document.createElement('div');
-        wrap.className = '__oat_remarks_preview';
-        wrap.title = 'Колонки: Группа, Предмет, Преподаватель, Причина, Дата';
-        card.appendChild(wrap);
+      const withHeader = !!headerCb.checked;
+      const tsv = OAT.remarks.buildRemarksTSV(withHeader);
+      if (!tsv) {
+        status.textContent = 'Нет замечаний';
+        status.className = '__oat_remarks_status';
+        return;
       }
-      wrap.innerHTML = '';
-
-      const table = document.createElement('table');
-      table.className = '__oat_remarks_table';
-
-      const colgroup = document.createElement('colgroup');
-      [14, 20, 21, 24, 21].forEach((pct) => {
-        const col = document.createElement('col');
-        col.style.width = pct + '%';
-        colgroup.appendChild(col);
-      });
-      table.appendChild(colgroup);
-
-      const thead = document.createElement('thead');
-      const headTr = document.createElement('tr');
-      for (const h of header) {
-        const th = document.createElement('th');
-        th.textContent = h;
-        headTr.appendChild(th);
-      }
-      thead.appendChild(headTr);
-      table.appendChild(thead);
-
-      const tbody = document.createElement('tbody');
-      for (const row of rows) {
-        const tr = document.createElement('tr');
-        for (const cell of row) {
-          const td = document.createElement('td');
-          td.textContent = cell;
-          tr.appendChild(td);
-        }
-        tbody.appendChild(tr);
-      }
-      table.appendChild(tbody);
-      wrap.appendChild(table);
-      wrap.style.display = 'block';
-
-      const copied = await OAT.remarks.copyText(rowsTsv);
+      const copied = await OAT.remarks.copyText(tsv);
       status.textContent = copied
-        ? 'Скопировано в буфер без заголовка (вставьте в Excel)'
+        ? `Скопировано в буфер${withHeader ? ' с заголовком' : ' без заголовка'} (вставьте в Excel)`
         : 'Не удалось скопировать автоматически — выделите таблицу и нажмите Ctrl+C';
       status.className = '__oat_remarks_status' + (copied ? ' ok' : '');
     });
-    row.appendChild(genBtn);
+    bottomRow.appendChild(copyBtn);
 
-    card.appendChild(row);
+    const dlBtn = document.createElement('button');
+    dlBtn.type = 'button';
+    dlBtn.className = '__oat_download_remarks_btn';
+    dlBtn.textContent = 'Скачать CSV';
+    dlBtn.title = 'Скачать таблицу замечаний файлом CSV (открывается в Excel)';
+    dlBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const csv = OAT.remarks.buildRemarksCSV(!!headerCb.checked);
+      if (!csv) {
+        showToast('Нет замечаний для выгрузки', 'err');
+        return;
+      }
+      const { group } = OAT.remarks.getHeaderInfo();
+      const safeGroup = (group || 'journal').replace(/[^\wа-яА-ЯёЁ-]+/g, '_');
+      const d = new Date();
+      const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const ok = OAT.remarks.downloadText(
+        `zamechaniya_${safeGroup}_${stamp}.csv`,
+        csv,
+        'text/csv;charset=utf-8'
+      );
+      showToast(ok ? 'Файл скачан' : 'Не удалось скачать файл', ok ? 'ok' : 'err');
+    });
+    bottomRow.appendChild(dlBtn);
+    bottomRow.appendChild(headerOpt);
+
+    card.appendChild(topRow);
+
+    // Таблица замечаний доступна всегда
+    const { header, rows } = OAT.remarks.getRemarksTable();
+    const wrap = document.createElement('div');
+    wrap.className = '__oat_remarks_preview';
+    wrap.title = 'Колонки: Группа, Предмет, Преподаватель, Причина, Дата';
+
+    const table = document.createElement('table');
+    table.className = '__oat_remarks_table';
+
+    const colgroup = document.createElement('colgroup');
+    [14, 20, 21, 24, 21].forEach((pct) => {
+      const col = document.createElement('col');
+      col.style.width = pct + '%';
+      colgroup.appendChild(col);
+    });
+    table.appendChild(colgroup);
+
+    const thead = document.createElement('thead');
+    const headTr = document.createElement('tr');
+    for (const h of header) {
+      const th = document.createElement('th');
+      th.textContent = h;
+      headTr.appendChild(th);
+    }
+    thead.appendChild(headTr);
+    table.appendChild(thead);
+
+    const tbody = document.createElement('tbody');
+    for (const r of rows) {
+      const tr = document.createElement('tr');
+      tr.title = 'Подсветить занятие';
+      tr.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        OAT.remarks.flashRemark(r.id);
+      });
+      for (const cell of r.cells) {
+        const tdCell = document.createElement('td');
+        tdCell.textContent = cell;
+        tr.appendChild(tdCell);
+      }
+      tbody.appendChild(tr);
+    }
+    table.appendChild(tbody);
+    wrap.appendChild(table);
+    card.appendChild(wrap);
+    card.appendChild(status);
+    card.appendChild(bottomRow);
+
     return card;
   }
 
@@ -719,36 +877,7 @@
       root.appendChild(list);
     }
 
-    // Отдельный блок «Пропущено»
-    if(hasSkipped(data)) {
-      const card = document.createElement('div');
-      card.className = '__oat_skipped_card';
-
-      const title = document.createElement('div');
-      title.className = '__oat_skipped_title';
-      title.textContent = 'Пропущено';
-      card.appendChild(title);
-
-      if(data.skippedTheme > 0) {
-        card.appendChild(renderSkippedItem(
-          'Без темы',
-          `${data.skippedTheme} ч`,
-          data.skippedThemeDates || []
-        ));
-      }
-
-      if(data.skippedNoHours > 0) {
-        card.appendChild(renderSkippedItem(
-          'Без часов',
-          `${data.skippedNoHours} зан.`,
-          data.skippedNoHoursDates || []
-        ));
-      }
-
-      root.appendChild(card);
-    }
-
-    // Блок «Замечания» + кнопки «Проставить часы» / «Сформировать замечания»
+    // Объединённый блок «Замечания» (вкл. пропуски) + таблица и кнопки
     const remarksSection = buildRemarksSection();
     if (remarksSection) root.appendChild(remarksSection);
 
@@ -839,13 +968,13 @@
     if(!btn) return;
 
     const data = getHoursData();
+    const remarksSummary = OAT.remarks ? OAT.remarks.getRemarksSummary() : null;
     const key = JSON.stringify({
       total: data.total,
       byType: data.byType,
-      skippedTheme: data.skippedTheme,
-      skippedNoHours: data.skippedNoHours,
-      skippedThemeDates: data.skippedThemeDates || [],
-      skippedNoHoursDates: data.skippedNoHoursDates || [],
+      remarks: remarksSummary
+        ? [remarksSummary.total, remarksSummary.hours, remarksSummary.theme, remarksSummary.allTotal]
+        : null,
       from: OAT.settings.rangeFrom,
       to: OAT.settings.rangeTo,
     });

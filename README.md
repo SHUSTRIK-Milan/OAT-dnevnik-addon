@@ -42,11 +42,11 @@
 | Быстрый выбор типа занятия | страница журнала, попап работы | Панель кнопок (`ОТВ`, `УР`, `ЛЗ`, `ПРК`, `ЛЕК`); при выборе — подставляет префикс в тему |
 | Формат темы | popup → Настройки | Шаблон `[{тип}] {тема}` с плейсхолдерами, можно выключить |
 | Тема обязательна | popup → Настройки | Тумблер: учитывать ли занятия без темы при подсчёте часов |
-| Подсчёт часов | шапка журнала | Компактная пилюля `84 ч` + `!`, по клику — поповер: период дат, крупный итог, разбивка по типам, блок «Пропущено» (без темы / без часов) со сворачиваемым списком дат |
-| Бейджи посещаемости | строки студентов | Бейдж `Y%` (посещаемость). Цвет: ≤10 серый, ≤25 тёмно-красный, ≤50 красный, ≤75 оранжевый, ≤100 зелёный. Тултип: `Кол-во Н: X` + `Нужно исправить Н: N` (если Y < 50%) |
+| Подсчёт часов | шапка журнала | Компактная пилюля `84 ч` + `!`, по клику — поповер: период дат, крупный итог, разбивка по типам, объединённый блок «Замечания» (без часов / без темы) с таблицей и кнопками |
+| Бейджи посещаемости | строки студентов | Бейдж `Y%` (посещаемость). Цвет: ≤10 серый, ≤25 тёмно-красный, ≤50 красный, ≤75 оранжевый, ≤100 зелёный. Тултип: `Кол-во Н: X` + `Нужно исправить Н: N` (если посещаемость ниже минимального порога, по умолчанию 50%) |
 | Отчисленные | строки студентов | Если есть ≥1 серая ячейка **и** ≥1 обычная — бейдж `💀`, фон `person_*` серее. Полностью серая строка считается обычной |
-| Замечания + «Проставить часы» | попап часов | Кнопка «Проставить часы» заполняет часы (по умолчанию 2, настраивается) во все занятия **без часов до текущей даты** |
-| «Сформировать замечания» | попап часов | TSV для Excel (без строки заголовка): Группа, Предмет, Преподаватель, Причина (`часы`/`тема`), Дата — копируется в буфер |
+| Замечания + «Проставить часы» | попап часов | Замечания по занятиям до текущей даты (с учётом выбранного периода); кнопка «Проставить часы» заполняет часы (по умолчанию 2, настраивается) во все занятия без часов и показывает тост-итог |
+| «Скопировать замечания» | попап часов | Таблица замечаний (Группа, Предмет, Преподаватель, Причина `часы`/`тема`, Дата) видна всегда; кнопка копирует TSV (без заголовка; опция «с заголовком»), «Скачать CSV» сохраняет `.csv` (`;`, BOM UTF-8). Клик по строке — «мигает» жёлтым соответствующая строка планирования |
 | Кнопка «Список» у «ФИО» | шапка таблицы журнала | Квадрат «Список» рядом с «ФИО», по наведению — попап со сбором/копированием списка студентов |
 | Избранные группы | popup → Настройки | Подсветка в `#classes`, панель кнопок сверху, приоритет в `selected-group` (оранжевый фон + `order: -1`), автоскролл к избранным при открытии списка |
 | Автоскролл к избранным | popup → Настройки | Тумблер: при открытии `selected-group` список прокручивается к избранным |
@@ -81,7 +81,7 @@ oat-dnevnik-addon/
 ├── content/                   # порядок загрузки важен (см. manifest content_scripts.js)
 │   ├── core.js                # namespace __oat, settings, loadSettings, register(), installStorageListener, utils
 │   ├── journal.js             # даты, типы столбцов, темы, часы, resolveColumnLessons, учтённые столбцы
-│   ├── remarks.js             # замечания (без часов/без темы до сегодня), авто-проставление часов, TSV-таблица
+│   ├── remarks.js             # замечания (без часов/без темы до сегодня), авто-проставление часов, TSV/CSV
 │   ├── autoclose.js           # автозакрытие mark_comment_popup
 │   ├── workhelper.js          # быстрый выбор кода + formatTheme + applyThemePrefix
 │   ├── hours.js               # пилюля часов + попап, скрытие рекламы, подсветка отменённых строк
@@ -112,10 +112,13 @@ oat-dnevnik-addon/
 
 | Ключ | Тип | Назначение |
 |---|---|---|
-| `oatShortcuts` | `string[]` | Коды типов занятия (по умолчанию `['ОТВ','УР','ЛЗ','ПРК','ЛЕК']`) |
+| `oatShortcuts` | `string[]` | Коды типов занятия (по умолчанию `['ОТВ','УР','ЛЕК','ЛЗ','ПрЗ','ПРК','КОНС']`) |
 | `oatThemeFormat` | `string` | Шаблон темы, по умолчанию `'[{тип}] {тема}'` |
 | `oatThemeFormatEnabled` | `boolean` | Включён ли префикс темы |
 | `oatThemeRequired` | `boolean` | Учитывать ли только занятия с темой при подсчёте часов |
+| `oatCountCoveredN` | `boolean` | Считать ли «Н», закрытые оценкой > 2 |
+| `oatCountedTypes` | `string[]` | Типы занятий для статистики в поповере бейджа |
+| `oatMinAttendancePercent` | `number` | Минимальный процент посещаемости для оценки (по умолчанию `50`) |
 | `oatRangeFrom` | `string` | Начало диапазона дат (`YYYY-MM-DD`) |
 | `oatRangeTo` | `string` | Конец диапазона дат (`YYYY-MM-DD`) |
 | `oatFavoriteGroups` | `string[]` | Избранные группы (названия или ID) |
@@ -144,8 +147,9 @@ window.__oat
   .journal               // normDate, dateKeyDM, dateKeyIso, getColumnDates, getColumnDatesAndIds,
                          // getColumnTypes, collectPlanRowsByDate, isThemeFilled, getLessonHours,
                          // resolveColumnLessons, computeHoursFromJournalTable, getCountedColumnsForMarks
-  .remarks               // collectRemarks, getRemarksSummary, buildRemarksTSV, fillHours,
-                         // setLessonHours, copyText, getHeaderInfo, getDefaultHours, parseFullDate
+  .remarks               // collectRemarks, getRemarksSummary, buildRemarksTSV, buildRemarksCSV, getRemarksTable,
+                         // flashRemark, downloadText, fillHours, setLessonHours,
+                         // copyText, getHeaderInfo, getDefaultHours, parseFullDate, parseIsoDate
   .utils                 // sleep, waitFor, escapeRegex
   .favorites             // applyFavoriteHighlight, applyFavoriteDropdown, scrollDropdownToTop
   .modules / .loaded     // реестр модулей и флаг загрузки
@@ -167,7 +171,7 @@ window.__oat
 | Типы работ в `thead` | `[data-test-id^="work_type_"]`, `.Q3dG6` |
 | Дата колонки + id урока | `[data-test-id^="lesson_date_"]` |
 | Тема / часы урока | `[data-test-id="edit_lesson_theme_{id}"]`, `[data-test-id="edit_lesson_hours_{id}"]` |
-| Редактор темы | `textarea[data-test-id="lesson_title_editor_{id}"]` |
+| Редактор темы / часов | `textarea[data-test-id="lesson_title_editor_{id}"]` (тема), `input[data-test-id="lesson_title_editor_{id}"].UBFQh` (часы — тот же префикс!) |
 | Комментарий | `[data-test-id="mark_comment_popup"]`, `[data-test-id="mark_comment_save_button"]` |
 | Попап работы | `[data-test-id="work-popup"]`, `.KNPV3`, `.Q61ux`, `.f2hTK`, `.Pa_qm`, `.UNaap` |
 | Опции выбора | `.JXvyO .oRryc` (работы), `.oRryc[data-test-id="group-list"]` (группы) |
@@ -219,8 +223,10 @@ window.__oat
 - **Изменения настроек** проходят через `chrome.storage.onChanged` — `core.js`
   рассылает `onStorageChange(changes)` во все модули.
 - **Бейдж посещаемости** — без квадратных скобок: `textContent = `${percent}%``.
-  Тултип: `Кол-во Н: X` и (если Y < 50%) `Нужно исправить Н: N`, где
-  `N = max(0, nCount − floor(totalCounted * 0.5))`.
+  Порог задаётся минимальным процентом посещаемости (`oatMinAttendancePercent`, по умолчанию 50).
+  Тултип: `Кол-во Н: X` и (если посещаемость ниже порога) `Нужно исправить Н: N`, где
+  `allowedN = floor(totalCounted * (100 − p) / 100)`, `N = max(0, nCount − allowedN)`.
+  Старый ключ `oatNAllowedPercent` («допустимый % Н») мигрирует как `100 − old`.
 - **Отчисленные** — серая ячейка = `.ZLu3X` **или** `getComputedStyle().backgroundColor === 'rgb(229, 234, 240)'` (#e5eaf0).
   Считается отчисленным только если есть **и** серые, **и** хотя бы одна обычная ячейка.
   Полностью серая строка — обычная (серые клетки не идут в «Н»).
@@ -232,10 +238,11 @@ window.__oat
   `. __oat_hours_wrapper { position: relative }`. Никаких `getBoundingClientRect`
   и scroll/resize-слушателей — попап сам едет за кнопкой. Если React пересоздал
   шапку, `renderHoursBlock` проверяет `popoverEl.isConnected` и сбрасывает `isOpen`.
-- **`hours.js` / «Пропущено»**: `computeHoursFromJournalTable` возвращает
-  `skippedThemeDates` / `skippedNoHoursDates` (массив `DD.MM`). В попапе под
-  каждой строкой — тоггл `▸ Даты (N)`, по клику раскрывается скроллируемый список
-  чипов (`max-height: 120px`, `overflow-y: auto`). По умолчанию свёрнут.
+- **`hours.js` / «Замечания»**: отдельного блока «Пропущено» больше нет — он объединён
+  с «Замечаниями». `computeHoursFromJournalTable` по-прежнему возвращает `skipped*`,
+  но в попапе используется `OAT.remarks.getRemarksSummary()` (учитывает период, дату ≤ сегодня,
+  отменённые исключены). Таблица замечаний строится всегда; клик по строке вызывает
+  `OAT.remarks.flashRemark(id)` — скролл + CSS-анимация `__oat_row_flash` (жёлтое «мигание»).
 - **`hours.js` / подсветка отменённых**: `renderCancelledRows()` навешивает
   `.__oat_cancelled_row` на `tr[data-test-id^="lesson_planning_row_"]`, если в
   `textContent` есть `отмен[её]н`. В `cleanup` классы снимаются.

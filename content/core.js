@@ -15,7 +15,7 @@
       autoScrollFavorites: true,
       countCoveredN: true,
       countedTypes: [],
-      nAllowedPercent: 50,
+      minAttendancePercent: 50,
       defaultHours: 2,
     },
     modules: [],
@@ -37,7 +37,8 @@
           oatFavoriteGroups: [],
           oatAutoScrollFavorites: true,
           oatCountCoveredN: true,
-          oatNAllowedPercent: 50,
+          oatMinAttendancePercent: '',
+          oatNAllowedPercent: '',
           oatCountedTypes: [],
           oatDefaultHours: 2,
         }, (res) => {
@@ -52,10 +53,16 @@
             .map(s => String(s || '').trim()).filter(Boolean);
           OAT.settings.autoScrollFavorites = res.oatAutoScrollFavorites !== false;
           OAT.settings.countCoveredN = res.oatCountCoveredN !== false;
-          const nAllowedRaw = Number(res.oatNAllowedPercent);
-          OAT.settings.nAllowedPercent = Number.isFinite(nAllowedRaw)
-            ? Math.max(0, Math.min(100, Math.round(nAllowedRaw)))
-            : 50;
+          const minRaw = res.oatMinAttendancePercent;
+          let minA = (minRaw == null || minRaw === '') ? NaN : Number(minRaw);
+          if (!Number.isFinite(minA)) {
+            const oldRaw = res.oatNAllowedPercent;
+            const old = (oldRaw == null || oldRaw === '') ? NaN : Number(oldRaw);
+            minA = Number.isFinite(old)
+              ? 100 - Math.max(0, Math.min(100, Math.round(old)))
+              : 50;
+          }
+          OAT.settings.minAttendancePercent = Math.max(0, Math.min(100, Math.round(minA)));
           OAT.settings.countedTypes = (res.oatCountedTypes || [])
             .map(s => String(s || '').trim()).filter(Boolean);
           const dhRaw = Number(res.oatDefaultHours);
@@ -139,10 +146,17 @@
             .map(s => String(s || '').trim()).filter(Boolean);
           any = true;
         }
-        if (changes.oatNAllowedPercent) {
-          const raw = Number(changes.oatNAllowedPercent.newValue);
-          OAT.settings.nAllowedPercent = Number.isFinite(raw)
+        if (changes.oatMinAttendancePercent) {
+          const raw = Number(changes.oatMinAttendancePercent.newValue);
+          OAT.settings.minAttendancePercent = Number.isFinite(raw)
             ? Math.max(0, Math.min(100, Math.round(raw)))
+            : 50;
+          any = true;
+        } else if (changes.oatNAllowedPercent) {
+          // миграция со старой настройки «допустимый % Н» на «мин. % посещаемости»
+          const old = Number(changes.oatNAllowedPercent.newValue);
+          OAT.settings.minAttendancePercent = Number.isFinite(old)
+            ? 100 - Math.max(0, Math.min(100, Math.round(old)))
             : 50;
           any = true;
         }
