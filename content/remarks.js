@@ -91,8 +91,8 @@
     if (ord != null && ord >= 1 && ord <= teachers.length) {
       return teachers[ord - 1];
     }
-    if (teachers.length === 1) return teachers[0];
-    return teachers.join(', ');
+    // Если подгруппа не указана или не сопоставлена — ведущим считаем первого преподавателя.
+    return teachers[0];
   }
 
   function splitTeacherNames(value) {

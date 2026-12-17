@@ -133,9 +133,15 @@
 
   function ensureToolbarButton() {
     const imp = document.querySelector('[data-test-id="lesson-planning-import-button"]');
-    const wrap = imp && imp.parentElement;
+    const period = document.querySelector('[data-test-id="planning-period"]');
+    const wrap = (imp && imp.parentElement)
+      || (period && (period.parentElement || period))
+      || document.querySelector('[data-test-id="right-view"] .JF896')
+      || document.querySelector('[data-test-id="right-view"]');
     if (!wrap) return null;
-    let btn = wrap.querySelector(':scope > .' + BTN_CLASS);
+
+    let btn = wrap.querySelector(':scope > .' + BTN_CLASS)
+      || document.querySelector('.' + BTN_CLASS);
     if (!btn) {
       btn = document.createElement('button');
       btn.type = 'button';
@@ -146,8 +152,16 @@
         collapsed = !collapsed;
         applyState();
       });
-      wrap.insertBefore(btn, imp);
     }
+
+    if (imp && imp.parentElement === wrap) {
+      if (btn.parentElement !== wrap || btn.nextElementSibling !== imp) {
+        wrap.insertBefore(btn, imp);
+      }
+    } else if (btn.parentElement !== wrap) {
+      wrap.appendChild(btn);
+    }
+
     updateButton(btn);
     return btn;
   }

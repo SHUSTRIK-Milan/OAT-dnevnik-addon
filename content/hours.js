@@ -918,6 +918,31 @@
     renderHoursBlock();
   }
 
+  // Можно ли менять часы в текущем журнале.
+  // Признаки отсутствия доступа:
+  //  - window.__JOURNAL__INITIAL__STATE__.isReadOnly === true;
+  //  - у «+» в ячейках часов есть класс s6O6E (у редактируемого «+» его нет:
+  //    J2MCp dGmgO  — можно менять,  J2MCp dGmgO s6O6E — нельзя);
+  //  - в таблице планирования вообще нет ячеек edit_lesson_hours_*.
+  function canEditHours() {
+    try {
+      const state = window.__JOURNAL__INITIAL__STATE__;
+      if (state && state.isReadOnly === true) return false;
+    } catch {}
+    const table = document.querySelector('[data-test-id="lesson-planning"]');
+    if (!table) return true;
+    const cells = table.querySelectorAll('td.w0cCl [data-test-id^="edit_lesson_hours_"]');
+    if (!cells.length) return false;
+    const anchors = table.querySelectorAll(
+      'td.w0cCl [data-test-id^="edit_lesson_hours_"] a.J2MCp, td.w0cCl [data-test-id^="edit_lesson_hours_"] a[class*="dGmgO"]'
+    );
+    if (anchors.length) {
+      const hasEditable = [...anchors].some((a) => !a.classList.contains('s6O6E'));
+      if (!hasEditable) return false;
+    }
+    return true;
+  }
+
   function buildRemarksSection() {
     if (!OAT.remarks) return null;
     const { total, hours, theme, periodActive, allTotal, allHours, allTheme } =
@@ -971,7 +996,7 @@
       return card;
     }
 
-    if (hours > 0) {
+    if (hours > 0 && canEditHours()) {
       const fillBtn = document.createElement('button');
       fillBtn.type = 'button';
       fillBtn.className = '__oat_fill_hours_btn';
