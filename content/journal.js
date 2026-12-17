@@ -30,6 +30,42 @@
     return yearOffset * 10000 + mm * 100 + dd;
   }
 
+  // ---------- Подгруппы ----------
+  function normText(v) {
+    return String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+  }
+
+  function normSubgroup(v) {
+    return normText(v).toLowerCase().replace(/[\s.]+/g, '');
+  }
+
+  // Подгруппа в шапке колонки журнала (например "1пг" / "2пг").
+  function getColumnSubgroup(th) {
+    if(!th) return '';
+    const sgEl = th.querySelector('.Q3dG6');
+    if(!sgEl) return '';
+    const title = sgEl.getAttribute('title');
+    const text = normText(title || sgEl.textContent || '');
+    if(!text) return '';
+    const m = text.match(/\d+\s*пг/i);
+    return m ? m[0].replace(/\s+/g, '') : text;
+  }
+
+  // Подгруппа в строке планирования (`.mPX75` рядом с датой).
+  function getPlanningRowSubgroup(row) {
+    if(!row) return '';
+    const sgEl = row.querySelector('.mPX75');
+    let text = normText(sgEl ? sgEl.textContent : '');
+    if(!text) {
+      const cell = row.querySelector('td.SV2Hi') || row.children[1];
+      const m = (cell && cell.textContent || '').match(/\b\d+\s*пг\b/i);
+      if(m) text = normText(m[0]);
+    }
+    if(!text) return '';
+    const m = text.match(/\d+\s*пг/i);
+    return m ? m[0].replace(/\s+/g, '') : text;
+  }
+
   // ---------- Столбцы ----------
   function getColumnDates(thead) {
     const trs = thead.querySelectorAll('tr');
@@ -60,7 +96,7 @@
         const tid = linkEl.getAttribute('data-test-id') || '';
         lessonId = tid.replace('lesson_date_', '');
       }
-      result.push({date, lessonId});
+      result.push({date, lessonId, subgroup: getColumnSubgroup(th)});
     }
     return result;
   }
@@ -83,7 +119,7 @@
   }
 
   // ---------- Планирование по датам ----------
-  function collectPlanRowsByDate() {
+  function collectPlanRowEntriesByDate() {
     const map = new Map();
     const rows = document.querySelectorAll('[data-test-id^="lesson_planning_row_"]');
     for(const row of rows) {
@@ -93,28 +129,63 @@
 
       const pld = row.querySelector('[data-test-id^="planning_lesson_date_"]');
       const dateCell = pld || row.querySelector('td.SV2Hi') || row.children[1];
-      const date = normDate(dateCell?.textContent || '');
+      let date = normDate(pld?.textContent || '');
+      if(!date) date = normDate(dateCell?.textContent || '');
+      if(!date) {
+        const m = (dateCell?.textContent || '').match(/\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b/);
+        if(m) date = m[1].padStart(2, '0') + '.' + m[2].padStart(2, '0');
+      }
       if(!date) continue;
 
       if(!map.has(date)) map.set(date, []);
-      map.get(date).push(id);
+      map.get(date).push({id, subgroup: getPlanningRowSubgroup(row)});
     }
     return map;
   }
 
+  // Совместимый вид: Map<date, string[]> (только id уроков).
+  function collectPlanRowsByDate() {
+    const entries = collectPlanRowEntriesByDate();
+    const map = new Map();
+    for(const [date, list] of entries) map.set(date, list.map((e) => e.id));
+    return map;
+  }
+
+  function findPlanningRow(lessonId) {
+    return document.querySelector(`tr[data-test-id="lesson_planning_row_${lessonId}"]`);
+  }
+
   // ---------- Тема / часы ----------
   function isThemeFilled(lessonId) {
+    let raw = '';
     const el = document.querySelector(`[data-test-id="edit_lesson_theme_${lessonId}"]`);
-    if(!el) return false;
-    const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
+    if(el) {
+      raw = el.textContent || '';
+    } else {
+      // Фолбэк для read-only / изменённой вёрстки: ячейка темы в строке планирования.
+      const row = findPlanningRow(lessonId);
+      if(!row) return false;
+      const td = row.children[3] || row.querySelector('td.e21CI');
+      if(!td) return false;
+      const inner = td.querySelector('.z_YCl, ._yWYE') || td;
+      raw = inner.textContent || '';
+    }
+    const txt = normText(raw);
     if(!txt) return false;
     const lower = txt.toLowerCase();
+    if(lower === '+' || lower === '-' || lower === '—' || lower === '–') return false;
     if(lower === 'добавить тему' || lower.includes('добавить тему')) return false;
     return true;
   }
 
   function getLessonHours(lessonId) {
-    const el = document.querySelector(`[data-test-id="edit_lesson_hours_${lessonId}"]`);
+    let el = document.querySelector(`[data-test-id="edit_lesson_hours_${lessonId}"]`);
+    if(!el) {
+      // Фолбэк: кол-во часов в ячейке строки планирования (если нет data-test-id).
+      const row = findPlanningRow(lessonId);
+      if(!row) return null;
+      el = row.querySelector('td.w0cCl') || row.children[2];
+    }
     if(!el) return null;
     const raw = (el.textContent || '').trim().replace(',', '.');
     if(!raw) return null;
@@ -125,40 +196,67 @@
   // ---------- Сопоставление колонок с уроками ----------
   // Для каждой колонки находим lessonId:
   //   1) colId из шапки — если у него есть часы, берём его;
-  //   2) иначе — первый неиспользованный id из планирования для этой даты с часами;
+  //   2) иначе — первый неиспользованный id из планирования для этой даты
+  //      (сначала с той же подгруппой) с часами;
   //   3) иначе — fallback: colId или первый неиспользованный (без часов).
-  // Возвращаем { date, lessonId, hasHours }[] (длины cols.length).
+  // Возвращаем { date, lessonId, hasHours, subgroup }[] (длины cols.length).
   function resolveColumnLessons(cols, planRowsByDate) {
     const used = new Set();
     const result = [];
 
+    const candId = (c) => (typeof c === 'string' ? c : (c && c.id) || null);
+    const candSubgroup = (c) => (typeof c === 'string' ? '' : (c && c.subgroup) || '');
+
+    const pick = (queue, colSg, wantHours, allowOtherSubgroup) => {
+      const want = normSubgroup(colSg);
+      // Первый проход — точное совпадение подгруппы (включая пустую).
+      for(const cand of queue) {
+        const id = candId(cand);
+        if(!id || used.has(id)) continue;
+        if(wantHours && getLessonHours(id) == null) continue;
+        if(normSubgroup(candSubgroup(cand)) !== want) continue;
+        return id;
+      }
+      if(!allowOtherSubgroup) return null;
+      // Второй проход — любая оставшаяся строка на эту дату.
+      for(const cand of queue) {
+        const id = candId(cand);
+        if(!id || used.has(id)) continue;
+        if(wantHours && getLessonHours(id) == null) continue;
+        return id;
+      }
+      return null;
+    };
+
     for(const col of cols) {
       const {date, lessonId: colId} = col;
       if(!date) {
-        result.push({date: null, lessonId: null, hasHours: false});
+        result.push({date: null, lessonId: null, hasHours: false, subgroup: col.subgroup || ''});
         continue;
       }
       const queue = planRowsByDate.get(date) || [];
+      const colSg = col.subgroup || '';
 
       // 1) colId с часами
       if(colId && !used.has(colId) && getLessonHours(colId) != null) {
         used.add(colId);
-        result.push({date, lessonId: colId, hasHours: true});
+        result.push({date, lessonId: colId, hasHours: true, subgroup: colSg});
         continue;
       }
 
-      // 2) из очереди — первый неиспользованный с часами
-      let foundId = null;
-      for(const cand of queue) {
-        if(used.has(cand)) continue;
-        if(getLessonHours(cand) != null) {
-          foundId = cand;
-          break;
-        }
-      }
+      // 2) из очереди — с той же подгруппой (если есть), иначе любая с часами.
+      // Если на эту дату есть строка нужной подгруппы без часов, не подменяем её
+      // строкой другой подгруппы с часами (важно при доступе только к одной пг).
+      const colSgNorm = normSubgroup(colSg);
+      const hasSameSubgroupRow = queue.some((cand) => {
+        const id = candId(cand);
+        return id && !used.has(id) && normSubgroup(candSubgroup(cand)) === colSgNorm;
+      });
+      let foundId = pick(queue, colSg, true, false);
+      if(!foundId && !hasSameSubgroupRow) foundId = pick(queue, colSg, true, true);
       if(foundId) {
         used.add(foundId);
-        result.push({date, lessonId: foundId, hasHours: true});
+        result.push({date, lessonId: foundId, hasHours: true, subgroup: colSg});
         continue;
       }
 
@@ -167,12 +265,11 @@
       if(colId && !used.has(colId)) {
         fallbackId = colId;
       } else {
-        for(const cand of queue) {
-          if(!used.has(cand)) {fallbackId = cand; break;}
-        }
+        fallbackId = pick(queue, colSg, false, false);
+        if(!fallbackId && !hasSameSubgroupRow) fallbackId = pick(queue, colSg, false, true);
       }
       if(fallbackId) used.add(fallbackId);
-      result.push({date, lessonId: fallbackId, hasHours: false});
+      result.push({date, lessonId: fallbackId, hasHours: false, subgroup: colSg});
     }
 
     return result;
@@ -200,7 +297,7 @@
     const toKey = OAT.settings.rangeTo ? dateKeyIso(OAT.settings.rangeTo) : null;
     const hasRange = fromKey != null || toKey != null;
 
-    const planRowsByDate = collectPlanRowsByDate();
+    const planRowsByDate = collectPlanRowEntriesByDate();
     const resolved = resolveColumnLessons(cols, planRowsByDate);
 
     for(let i = 0; i < count; i++) {
@@ -255,7 +352,7 @@
     const count = Math.min(cols.length, types.length);
     if(count === 0) return null;
 
-    const planRowsByDate = collectPlanRowsByDate();
+    const planRowsByDate = collectPlanRowEntriesByDate();
     const resolved = resolveColumnLessons(cols, planRowsByDate);
     const counted = new Array(count).fill(false);
 
@@ -279,6 +376,9 @@
     getColumnDatesAndIds,
     getColumnTypes,
     collectPlanRowsByDate,
+    collectPlanRowEntriesByDate,
+    getColumnSubgroup,
+    getPlanningRowSubgroup,
     isThemeFilled,
     getLessonHours,
     resolveColumnLessons,

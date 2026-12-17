@@ -23,6 +23,15 @@
   let hoursPlan = {};
   let hoursPlanSaveTimer = null;
 
+  // Фильтр по преподавателю в таблице замечаний: null — все, Set — выбранные.
+  let teacherFilter = null;
+  let filterCloseHandler = null;
+  let lastFilterContext = '';
+
+  // Перетаскивание попапа: последняя позиция и текущее состояние drag.
+  let draggedPos = null;
+  let dragState = null;
+
   function showToast(text, kind) {
     if (!toastEl) {
       toastEl = document.createElement('div');
@@ -105,8 +114,9 @@
         top: calc(100% + 8px);
         right: 0;        /* было: left: 0; */
         z-index: 100;
-        min-width: 280px;
-        max-width: 380px;
+        min-width: 320px;
+        width: 460px;
+        max-width: calc(100vw - 24px);
         background: #fff;
         border: 1px solid #d0d7de;
         border-radius: 12px;
@@ -115,6 +125,54 @@
         font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
         color: #1f2328;
         box-sizing: border-box;
+      }
+      .${POPOVER_CLASS}.is-dragging {
+        box-shadow: 0 18px 44px rgba(0,0,0,.24), 0 4px 10px rgba(0,0,0,.10);
+      }
+      .${POPOVER_CLASS} .__oat_popover_drag {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin: -16px -16px 12px;
+        padding: 7px 12px;
+        border-radius: 11px 11px 0 0;
+        border-bottom: 1px solid #e1e6ec;
+        background: #f6f8fa;
+        font-size: 12px;
+        font-weight: 700;
+        color: #57606a;
+        cursor: grab;
+        user-select: none;
+        -webkit-user-select: none;
+        touch-action: none;
+      }
+      .${POPOVER_CLASS} .__oat_popover_drag:active {
+        cursor: grabbing;
+      }
+      .${POPOVER_CLASS} .__oat_popover_drag_grip {
+        font-size: 14px;
+        line-height: 1;
+        letter-spacing: -1px;
+        color: #8c959f;
+      }
+      .${POPOVER_CLASS} .__oat_popover_drag_hint {
+        margin-left: auto;
+        font-weight: 400;
+        font-size: 10px;
+        color: #8c959f;
+      }
+      .${POPOVER_CLASS} .__oat_popover_drag_reset {
+        flex: 0 0 auto;
+        padding: 1px 5px;
+        border: 1px solid #c7d0da;
+        border-radius: 4px;
+        background: #fff;
+        color: #57606a;
+        font: 11px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
+        cursor: pointer;
+      }
+      .${POPOVER_CLASS} .__oat_popover_drag_reset:hover {
+        background: #eef3f8;
       }
       .${POPOVER_CLASS} .__oat_period_row {
         display: flex;
@@ -375,6 +433,7 @@
 
       /* Блок «Замечания» */
       .${POPOVER_CLASS} .__oat_remarks_card {
+        position: relative;
         padding: 10px 12px;
         border-radius: 8px;
         background: rgba(255, 193, 7, 0.10);
@@ -486,6 +545,102 @@
         cursor: pointer;
       }
 
+      /* Фильтр по преподавателю (как в Excel) */
+      .${POPOVER_CLASS} .__oat_remarks_th_filter {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 3px;
+      }
+      .${POPOVER_CLASS} .__oat_remarks_filter_btn {
+        flex: 0 0 auto;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 16px;
+        height: 16px;
+        padding: 0 3px;
+        border: 1px solid #d9b64a;
+        border-radius: 3px;
+        background: #fff8e1;
+        color: #8a5a00;
+        font: 10px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
+        cursor: pointer;
+      }
+      .${POPOVER_CLASS} .__oat_remarks_filter_btn:hover {
+        background: #ffecb3;
+      }
+      .${POPOVER_CLASS} .__oat_remarks_filter_btn.is-active {
+        background: #2F80ED;
+        border-color: #2F80ED;
+        color: #fff;
+      }
+      .${POPOVER_CLASS} .__oat_teacher_filter {
+        position: absolute;
+        z-index: 20;
+        width: 200px;
+        max-width: calc(100% - 16px);
+        display: none;
+        flex-direction: column;
+        background: #fff;
+        border: 1px solid #c7d0da;
+        border-radius: 6px;
+        box-shadow: 0 6px 18px rgba(0,0,0,.18);
+        overflow: hidden;
+        box-sizing: border-box;
+        text-transform: none;
+        letter-spacing: normal;
+        font-weight: 400;
+      }
+      .${POPOVER_CLASS} .__oat_teacher_filter.is-open {
+        display: flex;
+      }
+      .${POPOVER_CLASS} .__oat_teacher_filter_head {
+        padding: 5px 8px;
+        border-bottom: 1px solid #e1e6ec;
+        background: #f6f8fa;
+        font-size: 11px;
+        font-weight: 700;
+        color: #57606a;
+      }
+      .${POPOVER_CLASS} .__oat_teacher_filter_all,
+      .${POPOVER_CLASS} .__oat_teacher_filter_item {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 8px;
+        font-size: 11px;
+        color: #1f2328;
+        cursor: pointer;
+        user-select: none;
+      }
+      .${POPOVER_CLASS} .__oat_teacher_filter_all {
+        border-bottom: 1px solid #e1e6ec;
+        font-weight: 600;
+      }
+      .${POPOVER_CLASS} .__oat_teacher_filter_list {
+        overflow-y: auto;
+        padding: 3px 0;
+        max-height: 150px;
+      }
+      .${POPOVER_CLASS} .__oat_teacher_filter_item {
+        padding: 4px 8px;
+        white-space: nowrap;
+      }
+      .${POPOVER_CLASS} .__oat_teacher_filter_item:hover {
+        background: #f0f7ff;
+      }
+      .${POPOVER_CLASS} .__oat_teacher_filter input {
+        margin: 0;
+        cursor: pointer;
+      }
+      .${POPOVER_CLASS} .__oat_remarks_empty_row td {
+        text-align: center;
+        color: #57606a;
+        padding: 8px 4px;
+        cursor: default;
+      }
+
       /* Тост */
       .__oat_toast {
         position: fixed;
@@ -547,9 +702,10 @@
       ? OAT.remarks.getHeaderInfo()
       : { group: '', subject: '' };
     const subject = (info.subject || '').trim();
+    const group = (info.group || '').trim();
     const m = (info.group || '').match(/\d/);
     const course = m ? m[0] : '';
-    return { subject, course };
+    return { subject, course, group };
   }
 
   function getPlanMap() {
@@ -619,7 +775,24 @@
   }
 
   // ---------- Поповер ----------
+  function cleanupFilterUi() {
+    if(filterCloseHandler && popoverEl) {
+      popoverEl.removeEventListener('click', filterCloseHandler, true);
+    }
+    filterCloseHandler = null;
+  }
+
+  function cleanupDrag() {
+    if(popoverEl) popoverEl.classList.remove('is-dragging');
+    window.removeEventListener('pointermove', onDragMove, true);
+    window.removeEventListener('pointerup', onDragEnd, true);
+    window.removeEventListener('pointercancel', onDragEnd, true);
+    dragState = null;
+  }
+
   function closePopover() {
+    cleanupFilterUi();
+    cleanupDrag();
     if(popoverEl) {
       popoverEl.remove();
       popoverEl = null;
@@ -781,6 +954,7 @@
 
     const status = document.createElement('div');
     status.className = '__oat_remarks_status';
+    let visibleRemarksCount = total;
 
     if (total === 0) {
       const resetBtn = document.createElement('button');
@@ -857,9 +1031,11 @@
       e.preventDefault();
       e.stopPropagation();
       const withHeader = !!headerCb.checked;
-      const tsv = OAT.remarks.buildRemarksTSV(withHeader);
-      if (!tsv) {
-        status.textContent = 'Нет замечаний';
+      const tsv = OAT.remarks.buildRemarksTSV(withHeader, { teacherFilter });
+      if (!tsv || visibleRemarksCount === 0) {
+        status.textContent = teacherFilter != null
+          ? 'Нет замечаний по выбранному фильтру'
+          : 'Нет замечаний';
         status.className = '__oat_remarks_status';
         return;
       }
@@ -879,9 +1055,14 @@
     dlBtn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      const csv = OAT.remarks.buildRemarksCSV(!!headerCb.checked);
-      if (!csv) {
-        showToast('Нет замечаний для выгрузки', 'err');
+      const csv = OAT.remarks.buildRemarksCSV(!!headerCb.checked, { teacherFilter });
+      if (!csv || visibleRemarksCount === 0) {
+        showToast(
+          teacherFilter != null
+            ? 'Нет замечаний по выбранному фильтру'
+            : 'Нет замечаний для выгрузки',
+          'err'
+        );
         return;
       }
       const { group } = OAT.remarks.getHeaderInfo();
@@ -919,21 +1100,47 @@
 
     const thead = document.createElement('thead');
     const headTr = document.createElement('tr');
-    for (const h of header) {
+    let filterBtn = null;
+    header.forEach((h, idx) => {
       const th = document.createElement('th');
-      th.textContent = h;
+      if (idx === 2) {
+        const box = document.createElement('div');
+        box.className = '__oat_remarks_th_filter';
+        const label = document.createElement('span');
+        label.textContent = h;
+        filterBtn = document.createElement('button');
+        filterBtn.type = 'button';
+        filterBtn.className = '__oat_remarks_filter_btn';
+        filterBtn.textContent = '▾';
+        filterBtn.title = 'Фильтр по преподавателю';
+        filterBtn.setAttribute('aria-label', 'Фильтр по преподавателю');
+        box.append(label, filterBtn);
+        th.appendChild(box);
+      } else {
+        th.textContent = h;
+      }
       headTr.appendChild(th);
-    }
+    });
     thead.appendChild(headTr);
     table.appendChild(thead);
 
     const tbody = document.createElement('tbody');
+    const rowInfos = [];
+    const splitNames = (v) => (
+      OAT.remarks.splitTeacherNames
+        ? OAT.remarks.splitTeacherNames(v)
+        : String(v == null ? '' : v).split(',').map((s) => s.trim()).filter(Boolean)
+    );
     for (const r of rows) {
       const tr = document.createElement('tr');
       tr.title = 'Подсветить занятие';
       tr.addEventListener('click', (ev) => {
         ev.stopPropagation();
-        OAT.remarks.flashRemark(r.id);
+        if (Array.isArray(r.ids) && r.ids.length && OAT.remarks.flashRemarks) {
+          OAT.remarks.flashRemarks(r.ids);
+        } else {
+          OAT.remarks.flashRemark(r.id);
+        }
       });
       for (const cell of r.cells) {
         const tdCell = document.createElement('td');
@@ -941,10 +1148,165 @@
         tr.appendChild(tdCell);
       }
       tbody.appendChild(tr);
+      rowInfos.push({ tr, names: splitNames(r.teacher || r.cells[2] || '') });
     }
+
+    // Пустая строка, если фильтр скрыл все замечания
+    const emptyRow = document.createElement('tr');
+    emptyRow.className = '__oat_remarks_empty_row';
+    const emptyTd = document.createElement('td');
+    emptyTd.colSpan = header.length;
+    emptyTd.textContent = 'Нет строк по выбранному фильтру';
+    emptyRow.appendChild(emptyTd);
+    emptyRow.style.display = 'none';
+    tbody.appendChild(emptyRow);
+
     table.appendChild(tbody);
     wrap.appendChild(table);
     card.appendChild(wrap);
+
+    // --- Фильтр по преподавателю (Excel-style) ---
+    const teacherOptions = [];
+    for (const info of rowInfos) {
+      for (const name of info.names) {
+        if (!teacherOptions.includes(name)) teacherOptions.push(name);
+      }
+    }
+    teacherOptions.sort((a, b) => a.localeCompare(b, 'ru'));
+
+    // Убираем устаревшие имена из активного фильтра
+    if (teacherFilter !== null) {
+      const valid = new Set(teacherOptions.filter((n) => teacherFilter.has(n)));
+      teacherFilter = (teacherOptions.length > 0 && valid.size === teacherOptions.length)
+        ? null
+        : valid;
+    }
+
+    const filterPanel = document.createElement('div');
+    filterPanel.className = '__oat_teacher_filter';
+    filterPanel.addEventListener('click', (e) => e.stopPropagation());
+
+    const filterHead = document.createElement('div');
+    filterHead.className = '__oat_teacher_filter_head';
+    filterHead.textContent = 'Преподаватель';
+    filterPanel.appendChild(filterHead);
+
+    const allLabel = document.createElement('label');
+    allLabel.className = '__oat_teacher_filter_all';
+    const allCb = document.createElement('input');
+    allCb.type = 'checkbox';
+    allLabel.append(allCb, document.createTextNode('Выделить все'));
+    filterPanel.appendChild(allLabel);
+
+    const filterList = document.createElement('div');
+    filterList.className = '__oat_teacher_filter_list';
+    const optionCbs = new Map();
+    for (const name of teacherOptions) {
+      const itemLabel = document.createElement('label');
+      itemLabel.className = '__oat_teacher_filter_item';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.value = name;
+      itemLabel.append(cb, document.createTextNode(name));
+      filterList.appendChild(itemLabel);
+      optionCbs.set(name, cb);
+    }
+    filterPanel.appendChild(filterList);
+    card.appendChild(filterPanel);
+
+    const getSelectedTeachers = () => (
+      teacherFilter === null ? new Set(teacherOptions) : new Set(teacherFilter)
+    );
+
+    const applyTeacherFilter = () => {
+      let visible = 0;
+      for (const info of rowInfos) {
+        const show = teacherFilter === null ||
+          info.names.some((name) => teacherFilter.has(name));
+        info.tr.style.display = show ? '' : 'none';
+        if (show) visible++;
+      }
+      emptyRow.style.display = visible === 0 ? '' : 'none';
+      visibleRemarksCount = visible;
+    };
+
+    const syncFilterUi = () => {
+      const allSelected = teacherFilter === null;
+      const selectedCount = allSelected ? teacherOptions.length : teacherFilter.size;
+      allCb.checked = allSelected;
+      allCb.indeterminate = !allSelected && selectedCount > 0 && selectedCount < teacherOptions.length;
+      for (const [name, cb] of optionCbs) {
+        cb.checked = allSelected || teacherFilter.has(name);
+      }
+      if (filterBtn) {
+        const active = teacherFilter !== null;
+        filterBtn.classList.toggle('is-active', active);
+        filterBtn.title = active
+          ? `Фильтр по преподавателю: выбрано ${selectedCount} из ${teacherOptions.length}`
+          : 'Фильтр по преподавателю';
+      }
+      applyTeacherFilter();
+    };
+
+    const setSelectedTeachers = (set) => {
+      if (set == null || (teacherOptions.length > 0 && teacherOptions.every((n) => set.has(n)))) {
+        teacherFilter = null;
+      } else {
+        teacherFilter = new Set(set);
+      }
+      syncFilterUi();
+    };
+
+    allCb.addEventListener('change', () => {
+      if (allCb.checked) setSelectedTeachers(new Set(teacherOptions));
+      else setSelectedTeachers(new Set());
+    });
+
+    for (const [name, cb] of optionCbs) {
+      cb.addEventListener('change', () => {
+        const selected = getSelectedTeachers();
+        if (cb.checked) selected.add(name);
+        else selected.delete(name);
+        setSelectedTeachers(selected);
+      });
+    }
+
+    const openFilterPanel = () => {
+      filterPanel.classList.add('is-open');
+      if (!filterBtn) return;
+      const cardRect = card.getBoundingClientRect();
+      const btnRect = filterBtn.getBoundingClientRect();
+      const panelWidth = Math.min(200, Math.max(120, cardRect.width - 16));
+      let left = btnRect.left - cardRect.left;
+      left = Math.max(4, Math.min(left, Math.max(4, cardRect.width - panelWidth - 4)));
+      filterPanel.style.top = (btnRect.bottom - cardRect.top + 4) + 'px';
+      filterPanel.style.left = left + 'px';
+      filterPanel.style.width = panelWidth + 'px';
+    };
+
+    if (filterBtn) {
+      filterBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (filterPanel.classList.contains('is-open')) {
+          filterPanel.classList.remove('is-open');
+        } else {
+          openFilterPanel();
+        }
+      });
+    }
+
+    cleanupFilterUi();
+    if (popoverEl) {
+      filterCloseHandler = (ev) => {
+        if (!filterPanel.classList.contains('is-open')) return;
+        if (filterPanel.contains(ev.target) || (filterBtn && filterBtn.contains(ev.target))) return;
+        filterPanel.classList.remove('is-open');
+      };
+      popoverEl.addEventListener('click', filterCloseHandler, true);
+    }
+
+    syncFilterUi();
     card.appendChild(status);
     card.appendChild(bottomRow);
 
@@ -953,6 +1315,31 @@
 
   function buildPopoverContent(data) {
     const root = document.createElement('div');
+
+    // Ручка перетаскивания попапа
+    const dragHandle = document.createElement('div');
+    dragHandle.className = '__oat_popover_drag';
+    dragHandle.title = 'Перетащить окно (двойной клик — вернуть на место)';
+    const dragGrip = document.createElement('span');
+    dragGrip.className = '__oat_popover_drag_grip';
+    dragGrip.textContent = '⠿';
+    const dragTitle = document.createElement('span');
+    dragTitle.textContent = 'Часы';
+    const dragHint = document.createElement('span');
+    dragHint.className = '__oat_popover_drag_hint';
+    dragHint.textContent = 'перетащить';
+    const dragReset = document.createElement('button');
+    dragReset.type = 'button';
+    dragReset.className = '__oat_popover_drag_reset';
+    dragReset.textContent = '↺';
+    dragReset.title = 'Вернуть окно к кнопке';
+    dragReset.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      resetPopoverPosition();
+    });
+    dragHandle.append(dragGrip, dragTitle, dragHint, dragReset);
+    root.appendChild(dragHandle);
 
     // Период
     root.appendChild(buildRangeRow());
@@ -1101,6 +1488,7 @@
     const activeClass = (active && active.className) || '';
     const activePlanType = active && active.dataset ? active.dataset.planType : null;
 
+    cleanupFilterUi();
     popoverEl.innerHTML = '';
     popoverEl.appendChild(buildPopoverContent(data));
 
@@ -1116,6 +1504,98 @@
     }
   }
 
+  function applyDraggedPosition() {
+    if (!popoverEl || !draggedPos) return;
+    const vw = window.innerWidth || document.documentElement.clientWidth || 0;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+    const rect = popoverEl.getBoundingClientRect();
+    const width = rect.width || 0;
+    const height = rect.height || 0;
+    const maxLeft = Math.max(0, vw - width);
+    const maxTop = Math.max(0, vh - Math.min(height, vh));
+    const left = Math.min(Math.max(0, draggedPos.left), maxLeft);
+    const top = Math.min(Math.max(0, draggedPos.top), maxTop);
+    draggedPos = { left, top };
+    popoverEl.style.position = 'fixed';
+    popoverEl.style.right = 'auto';
+    popoverEl.style.left = left + 'px';
+    popoverEl.style.top = top + 'px';
+    if (popoverEl.parentElement !== document.body) document.body.appendChild(popoverEl);
+  }
+
+  function resetPopoverPosition() {
+    if (!popoverEl) return;
+    draggedPos = null;
+    popoverEl.style.position = '';
+    popoverEl.style.right = '';
+    popoverEl.style.left = '';
+    popoverEl.style.top = '';
+    const wrapper = btnEl && btnEl.parentElement;
+    if (wrapper && popoverEl.parentElement !== wrapper) wrapper.appendChild(popoverEl);
+  }
+
+  function onDragStart(e) {
+    if (!popoverEl) return;
+    if (e.button != null && e.button !== 0) return;
+    if (e.target && e.target.closest && e.target.closest('button')) return;
+    const handle = e.target && e.target.closest
+      ? e.target.closest('.__oat_popover_drag')
+      : null;
+    if (!handle || !popoverEl.contains(handle)) return;
+    e.preventDefault();
+    const rect = popoverEl.getBoundingClientRect();
+    popoverEl.style.position = 'fixed';
+    popoverEl.style.right = 'auto';
+    popoverEl.style.left = rect.left + 'px';
+    popoverEl.style.top = rect.top + 'px';
+    if (popoverEl.parentElement !== document.body) document.body.appendChild(popoverEl);
+    popoverEl.classList.add('is-dragging');
+    draggedPos = { left: rect.left, top: rect.top };
+    dragState = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      left: rect.left,
+      top: rect.top,
+      width: rect.width,
+      height: rect.height,
+    };
+    window.addEventListener('pointermove', onDragMove, true);
+    window.addEventListener('pointerup', onDragEnd, true);
+    window.addEventListener('pointercancel', onDragEnd, true);
+  }
+
+  function onDragMove(e) {
+    if (!dragState || !popoverEl) return;
+    if (dragState.pointerId != null && e.pointerId != null && e.pointerId !== dragState.pointerId) return;
+    const dx = e.clientX - dragState.startX;
+    const dy = e.clientY - dragState.startY;
+    const vw = window.innerWidth || document.documentElement.clientWidth || 0;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+    const maxLeft = Math.max(0, vw - dragState.width);
+    const maxTop = Math.max(0, vh - Math.min(dragState.height, vh));
+    const left = Math.min(Math.max(0, dragState.left + dx), maxLeft);
+    const top = Math.min(Math.max(0, dragState.top + dy), maxTop);
+    popoverEl.style.left = left + 'px';
+    popoverEl.style.top = top + 'px';
+    draggedPos = { left, top };
+  }
+
+  function onDragEnd() {
+    cleanupDrag();
+  }
+
+  function onDragReset(e) {
+    if (!popoverEl) return;
+    const handle = e.target && e.target.closest
+      ? e.target.closest('.__oat_popover_drag')
+      : null;
+    if (!handle || !popoverEl.contains(handle)) return;
+    if (e.target && e.target.closest && e.target.closest('button')) return;
+    e.preventDefault();
+    resetPopoverPosition();
+  }
+
   function openPopover() {
     if(isOpen) return;
     isOpen = true;
@@ -1124,10 +1604,17 @@
     popoverEl.id = POPOVER_ID;
     popoverEl.className = POPOVER_CLASS;
     popoverEl.addEventListener('click', (e) => e.stopPropagation());
+    popoverEl.addEventListener('pointerdown', onDragStart);
+    popoverEl.addEventListener('dblclick', onDragReset);
 
     const wrapper = btnEl && btnEl.parentElement;
-    (wrapper || document.body).appendChild(popoverEl);
+    if (draggedPos) {
+      document.body.appendChild(popoverEl);
+    } else {
+      (wrapper || document.body).appendChild(popoverEl);
+    }
     updatePopover(getHoursData());
+    if (draggedPos) applyDraggedPosition();
   }
 
   function togglePopover(btn) {
@@ -1186,13 +1673,18 @@
     const data = getHoursData();
     const remarksSummary = OAT.remarks ? OAT.remarks.getRemarksSummary() : null;
     const hk = getHeaderKey();
+    const filterContext = `${hk.group}|${hk.subject}|${hk.course}`;
+    if(filterContext !== lastFilterContext) {
+      lastFilterContext = filterContext;
+      teacherFilter = null;
+    }
     const key = JSON.stringify({
       total: data.total,
       byType: data.byType,
       remarks: remarksSummary
         ? [remarksSummary.total, remarksSummary.hours, remarksSummary.theme, remarksSummary.allTotal]
         : null,
-      header: `${hk.subject}|${hk.course}`,
+      header: filterContext,
       plan: getPlanMap(),
       from: OAT.settings.rangeFrom,
       to: OAT.settings.rangeTo,

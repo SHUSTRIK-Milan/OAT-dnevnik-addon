@@ -47,7 +47,7 @@
 | Бейджи посещаемости | строки студентов | Бейдж `Y%` (посещаемость). Цвет: ≤10 серый, ≤25 тёмно-красный, ≤50 красный, ≤75 оранжевый, ≤100 зелёный. Тултип: `Кол-во Н: X` + `Нужно исправить Н: N` (если посещаемость ниже минимального порога, по умолчанию 50%) |
 | Отчисленные | строки студентов | Если есть ≥1 серая ячейка **и** ≥1 обычная — бейдж `💀`, фон `person_*` серее. Полностью серая строка считается обычной |
 | Замечания + «Проставить часы» | попап часов | Замечания по занятиям до текущей даты (с учётом выбранного периода); кнопка «Проставить часы» заполняет часы (по умолчанию 2, настраивается) во все занятия без часов и показывает тост-итог |
-| «Скопировать замечания» | попап часов | Таблица замечаний (Группа, Предмет, Преподаватель, Причина `часы`/`тема`, Дата) видна всегда; кнопка копирует TSV (без заголовка; опция «с заголовком»), «Скачать CSV» сохраняет `.csv` (`;`, BOM UTF-8). Клик по строке — «мигает» жёлтым соответствующая строка планирования |
+| «Скопировать замечания» | попап часов | Таблица замечаний (Группа, Предмет, Преподаватель, Причина `часы`/`тема`, Дата) видна всегда; преподаватель подставляется по подгруппе занятия (`1пг` → 1-й преподаватель из шапки, `2пг` → 2-й и т.д.); в заголовке «Преподаватель» есть кнопка-фильтр (Excel-style: «Выделить все» + чекбоксы по преподавателям), фильтр влияет на видимые строки таблицы, копирование TSV и выгрузку CSV; подряд идущие замечания с одинаковыми преподавателем и причиной объединяются в диапазон дат (`05.12.2026 - 10.12.2026`); кнопка копирует TSV (без заголовка; опция «с заголовком»), «Скачать CSV» сохраняет `.csv` (`;`, BOM UTF-8). Клик по строке — прокручивает и «мигает» жёлтым все строки планирования из диапазона |
 | Кнопка «Список» у «ФИО» | шапка таблицы журнала | Квадрат «Список» рядом с «ФИО»: открывается только по клику, закрывается только по клику вне попапа; опция «полное ФИО / краткое имя» |
 | Калькулятор часов | вместо виджета «Чаты Сферум» | Компактный сворачиваемый калькулятор в правом нижнем углу: строка текущего выражения, журнал шагов (`2 + 3 = 5`) с очисткой, клавиатурный ввод; `#sferum_chat_widget` скрывается |
 | Сворачивание «ДЗ» | планирование (правая панель) | Столбец «Домашнее задание к следующему занятию» сворачивается в узкую полоску с кнопкой «◀» (разворачивание в один клик) + кнопка «Свернуть/Развернуть ДЗ» в шапке планирования. В свёрнутом виде `right-view` становится уже, освобождая место левой таблице. Тумблер в настройках задаёт только состояние по умолчанию при открытии страницы (`oatCollapseHomework`, по умолчанию `true`) |
@@ -155,11 +155,15 @@ window.__oatInstallHomeworkCollapse / __oatUninstallHomeworkCollapse / __oatIsHo
 window.__oat
   .settings              // текущие настройки (обновляются storage-слушателем)
   .journal               // normDate, dateKeyDM, dateKeyIso, getColumnDates, getColumnDatesAndIds,
-                         // getColumnTypes, collectPlanRowsByDate, isThemeFilled, getLessonHours,
+                         // getColumnTypes, getColumnSubgroup, getPlanningRowSubgroup,
+                         // collectPlanRowsByDate, collectPlanRowEntriesByDate, isThemeFilled, getLessonHours,
                          // resolveColumnLessons, computeHoursFromJournalTable, getCountedColumnsForMarks
   .remarks               // collectRemarks, getRemarksSummary, buildRemarksTSV, buildRemarksCSV, getRemarksTable,
                          // flashRemark, downloadText, fillHours, setLessonHours,
-                         // copyText, getHeaderInfo, getDefaultHours, parseFullDate, parseIsoDate
+                         // copyText, getHeaderInfo, getSelectedSubgroup, getTeachers, getTeacherForSubgroup,
+                         // splitTeacherNames, filterRemarksByTeachers,
+                         // groupRemarks, formatRemarkDateRange, flashRemarks,
+                         // getDefaultHours, parseFullDate, parseIsoDate
   .utils                 // sleep, waitFor, escapeRegex
   .favorites             // applyFavoriteHighlight, applyFavoriteDropdown, scrollDropdownToTop
   .modules / .loaded     // реестр модулей и флаг загрузки
@@ -176,10 +180,12 @@ window.__oat
 | Таблица журнала | `[data-test-id="journal-table"]` |
 | Заголовок журнала | `[data-test-id="journal-header"]`, `[data-test-id="new-post-for"]`, `.Ntgtz` |
 | Рекламный блок | `.asyncJournalDayWeekBanner`, `.asyncJournalSubjectBanner`, `.rVtWe`, `.t4aup` |
-| Строки планирования | `[data-test-id^="lesson_planning_row_"]`, `[data-test-id^="planning_lesson_date_"]` |
-| Отменённое занятие в планировании | текст «отменён» в строке `lesson_planning_row_*` |
+| Строки планирования | `[data-test-id^="lesson_planning_row_"]`, `[data-test-id^="planning_lesson_date_"]` (фолбэк: дата `DD.MM.YYYY` в `td.SV2Hi .MOR_j`) |
+| Подгруппа в планировании | `.mPX75` (например `1пг` / `2пг`), фолбэк — `\d+пг` в `td.SV2Hi` |
+| Подгруппа в шапке журнала | `thead tr:first-child th .Q3dG6` (`title` / текст: `1пг`, `2пг`); дата колонки — `.kQNgd` |
+| Отменённое занятие в планировании | бейдж `.XMCKc` с текстом «отменён» / текст «отменён» в строке `lesson_planning_row_*` |
 | Типы работ в `thead` | `[data-test-id^="work_type_"]`, `.Q3dG6` |
-| Дата колонки + id урока | `[data-test-id^="lesson_date_"]` |
+| Дата колонки + id урока | `[data-test-id^="lesson_date_"]` (может отсутствовать — тогда колонка сопоставляется со строками планирования по дате и подгруппе) |
 | Тема / часы урока | `[data-test-id="edit_lesson_theme_{id}"]`, `[data-test-id="edit_lesson_hours_{id}"]` |
 | Редактор темы / часов | `textarea[data-test-id="lesson_title_editor_{id}"]` (тема), `input[data-test-id="lesson_title_editor_{id}"].UBFQh` (часы — тот же префикс!) |
 | Комментарий | `[data-test-id="mark_comment_popup"]`, `[data-test-id="mark_comment_save_button"]` |
@@ -187,7 +193,7 @@ window.__oat
 | Опции выбора | `.JXvyO .oRryc` (работы), `.oRryc[data-test-id="group-list"]` (группы) |
 | Ячейки оценок | `td[data-test-id^="mark_person_{studentId}_work_"]`, `.gOWl_`, `.ZLu3X` (серая) |
 | Строка студента | `div[data-test-id^="person_"]`, `a` (имя), `[data-test-id^="send_message_for_person_"]` |
-| Группа / предмет / преподаватель | `[data-test-id="selected-group"]`, `[data-test-id="selected-subject"]`, `[data-test-id="subject-teachers"] a` |
+| Группа / предмет / преподаватель | `[data-test-id="selected-group"]`, `[data-test-id="selected-subject"]`, `[data-test-id="subject-teachers"] a` (порядок ссылок = порядок подгрупп: `1пг`, `2пг`, …), выбранная подгруппа — `[data-test-id="selected-subgroup"]` |
 | Шапка «ФИО» (для кнопки «Список») | `[data-test-id="journal-table"] thead tr:first-child th:first-child` |
 | Виджет «Чаты Сферум» (скрывается) | `#sferum_chat_widget` |
 | Калькулятор часов | `#__oat_calc_root`, `.__oat_calc_header`, `.__oat_calc_panel`, `.__oat_calc_display` |
@@ -247,7 +253,7 @@ window.__oat
   Серые клетки в `isAbsentCell` **не** считаются прогулом — только для детекции отчисленного.
 - **Реклама** `.asyncJournal*Banner`, `.rVtWe`, `.t4aup` — скрываем в `hours.js`.
   `margin-bottom: -15px` на `.UZsOm` **не** используем — он перекрывал кнопки шапки.
-- **`hours.js`**: попап — `position: absolute; right: 0` внутри
+- **`hours.js`**: попап можно перетаскивать за верхнюю ручку `.__oat_popover_drag` (позиция запоминается до перезагрузки страницы, двойной клик по ручке возвращает его к кнопке); попап — ширина `460px` (`max-width: calc(100vw - 24px)`), `position: absolute; right: 0` внутри
   `. __oat_hours_wrapper { position: relative }`. Никаких `getBoundingClientRect`
   и scroll/resize-слушателей — попап сам едет за кнопкой. Если React пересоздал
   шапку, `renderHoursBlock` проверяет `popoverEl.isConnected` и сбрасывает `isOpen`.
@@ -266,9 +272,26 @@ window.__oat
   `textContent` есть `отмен[её]н`. В `cleanup` классы снимаются.
 - **`journal.js` / `resolveColumnLessons`**: для каждой колонки сначала пробуем
   `lessonId` из шапки (`lesson_date_{id}`), если у него есть часы — берём его;
-  иначе — первый неиспользованный id из планирования для этой даты с часами;
-  иначе — fallback (id из шапки или первый неиспользованный). Это лечит дубли
-  дат, когда вторая колонка имеет «новый» id, а планирование — старый.
+  иначе — неиспользованный id из планирования для этой даты **с той же подгруппой**
+  (`.Q3dG6` в `thead` ↔ `.mPX75` в строке планирования) и с часами; если строки
+  этой подгруппы на дату есть, но без часов — не подменяем её строкой другой
+  подгруппы; иначе — fallback (id из шапки или первый неиспользованный). Это лечит
+  дубли дат/подгрупп, когда вторая колонка имеет «новый» id, а планирование — старый.
+- **Подгруппы и преподаватели**: в шапке `subject-teachers` ссылки идут в порядке
+  подгрупп (`1пг` → первый преподаватель, `2пг` → второй). `remarks.js` берёт
+  подгруппу из `.mPX75` строки планирования (`getPlanningRowSubgroup`), а в
+  TSV/CSV/таблице замечаний для каждой строки подставляет преподавателя через
+  `getTeacherForSubgroup(subgroup)`. Если подгруппа не указана (занятие на всю
+  группу) и преподавателей несколько — выводится список всех преподавателей.
+  `getHeaderInfo()` теперь возвращает также `teachers` (массив) и `subgroup`
+  (из `selected-subgroup`), `teacher` — все преподаватели через запятую.
+- **Доступ только к одной подгруппе**: строки планирования могут быть read-only
+  или без `data-test-id` у ячеек. `getLessonHours` и `isThemeFilled` имеют
+  фолбэк на текст ячеек строки (`td.w0cCl` / 4-й `td`), а дата строки планирования
+  читается не только из `planning_lesson_date_*`, но и из `td.SV2Hi` (регулярка
+  `DD.MM.YYYY`). Отменённой строка считается только если бейдж `.XMCKc` (или
+  текст строки) действительно содержит «отменён» — раньше любой `.XMCKc` в строке
+  безусловно исключал её из замечаний.
 - **Draggable-разделитель**: левая панель `flex: 0 0 auto; width: Npx`,
   правая `flex: 1 1 auto; min-width: 0`, сепаратор `flex: 0 0 auto` без
   `min-width` (иначе «пропадает»). При клике по `move-left`/`move-right` inline-стили
