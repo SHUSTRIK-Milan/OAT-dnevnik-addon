@@ -66,6 +66,40 @@
     return m ? m[0].replace(/\s+/g, '') : text;
   }
 
+  function getSubgroupOrdinal(subgroup) {
+    const m = normText(subgroup).match(/\d+/);
+    if(!m) return null;
+    const n = parseInt(m[0], 10);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  function compareSubgroups(a, b) {
+    const oa = getSubgroupOrdinal(a);
+    const ob = getSubgroupOrdinal(b);
+    if(oa != null && ob != null && oa !== ob) return oa - ob;
+    if(oa != null && ob == null) return -1;
+    if(oa == null && ob != null) return 1;
+    return normText(a).localeCompare(normText(b), 'ru');
+  }
+
+  // Все подгруппы, которые встречаются в шапке журнала или в планировании.
+  function getAvailableSubgroups() {
+    const set = new Set();
+    const table = document.querySelector('[data-test-id="journal-table"]');
+    const thead = table && table.querySelector('thead');
+    if(thead) {
+      for(const col of getColumnDatesAndIds(thead)) {
+        const sg = normText(col.subgroup);
+        if(sg) set.add(sg);
+      }
+    }
+    for(const row of document.querySelectorAll('[data-test-id^="lesson_planning_row_"]')) {
+      const sg = getPlanningRowSubgroup(row);
+      if(sg) set.add(sg);
+    }
+    return [...set].sort(compareSubgroups);
+  }
+
   // ---------- Столбцы ----------
   function getColumnDates(thead) {
     const trs = thead.querySelectorAll('tr');
@@ -153,6 +187,12 @@
 
   function findPlanningRow(lessonId) {
     return document.querySelector(`tr[data-test-id="lesson_planning_row_${lessonId}"]`);
+  }
+
+  function getLessonSubgroup(lessonId) {
+    if(!lessonId) return '';
+    const row = findPlanningRow(lessonId);
+    return row ? getPlanningRowSubgroup(row) : '';
   }
 
   // ---------- Тема / часы ----------
@@ -276,7 +316,9 @@
   }
 
   // ---------- Подсчёт часов ----------
-  function computeHoursFromJournalTable() {
+  // opts.subgroup — считать только занятия выбранной подгруппы.
+  // Занятия без подгруппы (на всю группу) относим к первой подгруппе.
+  function computeHoursFromJournalTable(opts) {
     const result = {
       total: 0, byType: {},
       skippedTheme: 0, skippedNoHours: 0,
@@ -293,6 +335,10 @@
     const count = Math.min(cols.length, types.length);
     if(count === 0) return result;
 
+    const subgroupFilter = normSubgroup(opts && opts.subgroup);
+    const availableSubgroups = getAvailableSubgroups();
+    const firstSubgroup = normSubgroup(availableSubgroups[0] || '');
+
     const fromKey = OAT.settings.rangeFrom ? dateKeyIso(OAT.settings.rangeFrom) : null;
     const toKey = OAT.settings.rangeTo ? dateKeyIso(OAT.settings.rangeTo) : null;
     const hasRange = fromKey != null || toKey != null;
@@ -305,6 +351,15 @@
       const {lessonId, hasHours} = resolved[i];
       const type = types[i];
       if(!date || !type) continue;
+
+      if(subgroupFilter) {
+        const colSg = normText(cols[i].subgroup);
+        const lessonSg = getLessonSubgroup(lessonId);
+        const effectiveSg = normSubgroup(lessonSg || colSg);
+        const matches = effectiveSg === subgroupFilter ||
+          (!effectiveSg && subgroupFilter === firstSubgroup);
+        if(!matches) continue;
+      }
 
       if(hasRange) {
         const dk = dateKeyDM(date);
@@ -379,6 +434,9 @@
     collectPlanRowEntriesByDate,
     getColumnSubgroup,
     getPlanningRowSubgroup,
+    getSubgroupOrdinal,
+    getAvailableSubgroups,
+    getLessonSubgroup,
     isThemeFilled,
     getLessonHours,
     resolveColumnLessons,

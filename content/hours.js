@@ -28,6 +28,9 @@
   let filterCloseHandler = null;
   let lastFilterContext = '';
 
+  // Фильтр подгруппы для подсчёта часов: '' — все, иначе "1пг" / "2пг".
+  let subgroupFilter = '';
+
   // Перетаскивание попапа: последняя позиция и текущее состояние drag.
   let draggedPos = null;
   let dragState = null;
@@ -71,18 +74,17 @@
         margin-left: 12px;
       }
 
-      /* Кнопка-пилюля */
+      /* Пилюля часов: кнопка открытия + встроенный выбор подгруппы */
       .${BTN_CLASS} {
         display: inline-flex;
         align-items: center;
-        gap: 8px;
-        padding: 7px 14px;
+        gap: 6px;
+        padding: 4px 7px 4px 10px;
         border-radius: 10px;
         background: linear-gradient(135deg, #e3f0ff 0%, #cfe2ff 100%);
         border: 1px solid #90b8e8;
         font: 700 14px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
         color: #0d47a1;
-        cursor: pointer;
         white-space: nowrap;
         box-shadow: 0 1px 3px rgba(33,150,243,.15);
         transition: box-shadow .15s, transform .15s;
@@ -92,6 +94,39 @@
       }
       .${BTN_CLASS}:active {
         transform: translateY(1px);
+      }
+      .${BTN_CLASS} .__oat_hours_open {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        margin: 0;
+        padding: 3px 2px;
+        border: none;
+        border-radius: 6px;
+        background: transparent;
+        font: inherit;
+        color: inherit;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .${BTN_CLASS} .__oat_hours_open:focus-visible {
+        outline: 2px solid #1976d2;
+        outline-offset: 1px;
+      }
+      .${BTN_CLASS} .__oat_hours_sg_select {
+        height: 24px;
+        max-width: 78px;
+        padding: 0 3px;
+        border: 1px solid #90b8e8;
+        border-radius: 6px;
+        background: #fff;
+        color: #0d47a1;
+        font: 700 12px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
+        cursor: pointer;
+      }
+      .${BTN_CLASS} .__oat_hours_sg_select:focus-visible {
+        outline: 2px solid #1976d2;
+        outline-offset: 1px;
       }
       .${BTN_CLASS} .__oat_hours_badge {
         display: inline-flex;
@@ -693,7 +728,23 @@
 
   // ---------- Данные ----------
   function getHoursData() {
-    return OAT.journal.computeHoursFromJournalTable();
+    return OAT.journal.computeHoursFromJournalTable({ subgroup: subgroupFilter });
+  }
+
+  function normSubgroupValue(v) {
+    return String(v == null ? '' : v).replace(/\s+/g, '').toLowerCase();
+  }
+
+  function formatSubgroupLabel(sg) {
+    const text = String(sg == null ? '' : sg).trim();
+    if(!text) return 'Все';
+    const m = text.match(/(\d+)\s*пг/i);
+    return m ? `${m[1]} пг` : text;
+  }
+
+  function getSubgroupOptions() {
+    if(!OAT.journal || typeof OAT.journal.getAvailableSubgroups !== 'function') return [];
+    try { return OAT.journal.getAvailableSubgroups() || []; } catch { return []; }
   }
 
   // ---------- План часов по типам (по предмету + курсу из первой цифры группы) ----------
@@ -744,34 +795,85 @@
 
   // ---------- Кнопка-пилюля ----------
   function createButton() {
-    const btn = document.createElement('button');
-    btn.type = 'button';
+    const btn = document.createElement('div');
     btn.className = BTN_CLASS;
-    btn.addEventListener('click', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      togglePopover(btn);
-    });
     return btn;
+  }
+
+  function buildSubgroupSelect(options) {
+    if(!options.length) {
+      subgroupFilter = '';
+      return null;
+    }
+    const activeNorm = normSubgroupValue(subgroupFilter);
+    const matched = activeNorm
+      ? (options.find((sg) => normSubgroupValue(sg) === activeNorm) || '')
+      : '';
+    subgroupFilter = matched;
+
+    const select = document.createElement('select');
+    select.className = '__oat_hours_sg_select';
+    select.setAttribute('aria-label', 'Подгруппа для подсчёта часов');
+    select.title = 'Считать часы только по занятиям выбранной подгруппы' +
+      (options.length > 1
+        ? `. Занятия без подгруппы (на всю группу) относятся к ${formatSubgroupLabel(options[0])}`
+        : '');
+
+    const allOpt = document.createElement('option');
+    allOpt.value = '';
+    allOpt.textContent = 'Все';
+    select.appendChild(allOpt);
+
+    for(const sg of options) {
+      const opt = document.createElement('option');
+      opt.value = sg;
+      opt.textContent = formatSubgroupLabel(sg);
+      select.appendChild(opt);
+    }
+    select.value = subgroupFilter;
+    select.addEventListener('change', () => {
+      subgroupFilter = select.value;
+      lastHoursKey = '';
+      renderHoursBlock();
+    });
+    select.addEventListener('click', (e) => e.stopPropagation());
+
+    return select;
   }
 
   function updateButton(btn, data) {
     btn.innerHTML = '';
 
+    const openBtn = document.createElement('button');
+    openBtn.type = 'button';
+    openBtn.className = '__oat_hours_open';
+    openBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      togglePopover(btn);
+    });
+
     const label = document.createElement('span');
     label.textContent = `${data.total} ч`;
-    btn.appendChild(label);
+    openBtn.appendChild(label);
+
+    const options = getSubgroupOptions();
+    const select = buildSubgroupSelect(options);
+    const sgText = subgroupFilter ? formatSubgroupLabel(subgroupFilter) : '';
 
     if(hasRemarks()) {
       const badge = document.createElement('span');
       badge.className = '__oat_hours_badge';
       badge.textContent = '!';
       badge.title = 'Есть замечания — нажмите для подробностей';
-      btn.appendChild(badge);
-      btn.title = 'Есть замечания — нажмите для подробностей';
+      openBtn.appendChild(badge);
+      btn.title = 'Есть замечания — нажмите для подробностей' + (sgText ? ` (подгруппа: ${sgText})` : '');
     } else {
-      btn.title = 'Часы — нажмите для подробностей';
+      btn.title = 'Часы — нажмите для подробностей' + (sgText ? ` (подгруппа: ${sgText})` : '');
     }
+
+    btn.appendChild(openBtn);
+    if(select) btn.appendChild(select);
   }
 
   // ---------- Поповер ----------
@@ -1374,7 +1476,9 @@
     totalCard.className = '__oat_total_card';
     const totalLabel = document.createElement('span');
     totalLabel.className = '__oat_total_label';
-    totalLabel.textContent = 'Всего:';
+    totalLabel.textContent = subgroupFilter
+      ? `Всего (${formatSubgroupLabel(subgroupFilter)}):`
+      : 'Всего:';
     const totalValue = document.createElement('span');
     totalValue.className = '__oat_total_value';
     totalValue.textContent = `${data.total} ч`;
@@ -1695,14 +1799,22 @@
     const btn = btnEl;
     if(!btn) return;
 
-    const data = getHoursData();
-    const remarksSummary = OAT.remarks ? OAT.remarks.getRemarksSummary() : null;
     const hk = getHeaderKey();
     const filterContext = `${hk.group}|${hk.subject}|${hk.course}`;
     if(filterContext !== lastFilterContext) {
       lastFilterContext = filterContext;
       teacherFilter = null;
+      subgroupFilter = '';
     }
+    if(subgroupFilter) {
+      const activeNorm = normSubgroupValue(subgroupFilter);
+      const matched = getSubgroupOptions()
+        .find((sg) => normSubgroupValue(sg) === activeNorm);
+      subgroupFilter = matched || '';
+    }
+
+    const data = getHoursData();
+    const remarksSummary = OAT.remarks ? OAT.remarks.getRemarksSummary() : null;
     const key = JSON.stringify({
       total: data.total,
       byType: data.byType,
@@ -1713,6 +1825,7 @@
       plan: getPlanMap(),
       from: OAT.settings.rangeFrom,
       to: OAT.settings.rangeTo,
+      subgroup: subgroupFilter,
     });
 
     if(key !== lastHoursKey) {

@@ -1,4 +1,4 @@
-// content/badges.js — бейджи посещаемости + 💀 отчисленных + hover-поповер
+// content/badges.js — бейджи посещаемости + 💀 отчисленных + click-поповер
 (() => {
   const OAT = window.__oat;
   if(!OAT || OAT.loaded['badges']) return;
@@ -10,8 +10,51 @@
   let popoverEl = null;
   let activeBadge = null;
   let activeData = null;
-  let closeTimer = null;
-  let openTimer = null;
+
+  // Выбранная подгруппа в поповере бейджа: '' — все, иначе "1пг" / "2пг".
+  let subgroupFilter = '';
+
+  function normSubgroupValue(v) {
+    return String(v == null ? '' : v).replace(/\s+/g, '').toLowerCase();
+  }
+
+  function formatSubgroupLabel(sg) {
+    const text = String(sg == null ? '' : sg).trim();
+    if(!text) return 'Все';
+    const m = text.match(/(\d+)\s*пг/i);
+    return m ? `${m[1]} пг` : text;
+  }
+
+  function getSubgroupOptions() {
+    if(!OAT.journal || typeof OAT.journal.getAvailableSubgroups !== 'function') return [];
+    try { return OAT.journal.getAvailableSubgroups() || []; } catch { return []; }
+  }
+
+  function validateSubgroupFilter(options) {
+    if(!subgroupFilter) return '';
+    const activeNorm = normSubgroupValue(subgroupFilter);
+    const matched = (options || []).find((sg) => normSubgroupValue(sg) === activeNorm) || '';
+    subgroupFilter = matched;
+    return matched;
+  }
+
+  function getActiveSubgroupStats(data) {
+    if(!data) return { nCount: 0, totalCounted: 0, typeStats: {}, subgroup: '' };
+    const options = (data.subgroupOptions && data.subgroupOptions.length)
+      ? data.subgroupOptions
+      : getSubgroupOptions();
+    const active = validateSubgroupFilter(options);
+    if(data.subgroupStats && data.subgroupStats[active]) {
+      return { ...data.subgroupStats[active], subgroup: active, options };
+    }
+    return {
+      nCount: data.nCount || 0,
+      totalCounted: data.totalCounted || 0,
+      typeStats: data.typeStats || {},
+      subgroup: active,
+      options,
+    };
+  }
 
   const TYPE_PALETTE = [
     '#4f46e5', '#0891b2', '#16a34a', '#d97706',
@@ -103,6 +146,37 @@
         border-radius: 6px;
         padding: 1px 6px;
         white-space: nowrap;
+      }
+      .__oat_badge_pop .__oat_pop_left {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex: 1 1 auto;
+        min-width: 0;
+      }
+      .__oat_badge_pop .__oat_pop_subgroup {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        margin-left: auto;
+        font-size: 11px;
+        color: #57606a;
+        white-space: nowrap;
+      }
+      .__oat_badge_pop .__oat_badge_sg_select {
+        height: 22px;
+        max-width: 76px;
+        padding: 0 3px;
+        border: 1px solid #c7d0da;
+        border-radius: 5px;
+        background: #fff;
+        color: #1f2328;
+        font: 700 11px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
+        cursor: pointer;
+      }
+      .__oat_badge_pop .__oat_badge_sg_select:focus-visible {
+        outline: 2px solid #1976d2;
+        outline-offset: 1px;
       }
       .__oat_bar {
         display: flex;
@@ -266,9 +340,13 @@
       return root;
     }
 
-    const T = data.totalCounted || 0;
-    const N = data.nCount || 0;
+    const stats = getActiveSubgroupStats(data);
+    const options = stats.options || [];
+    const activeSubgroup = stats.subgroup || '';
+    const T = stats.totalCounted || 0;
+    const N = stats.nCount || 0;
     const p = getMinAttendancePercent();
+
     // Допустимое число пропусков, чтобы посещаемость осталась >= p%
     const allowedN = Math.floor(T * (100 - p) / 100);
     const red = Math.min(N, allowedN);
@@ -277,19 +355,61 @@
     const widthPct = (v) => T > 0 ? (v / T * 100) : 0;
     const needFix = Math.max(0, N - allowedN);
 
+    // Выбор подгруппы: на неё опирается подсчёт в поповере
+    let subgroupControl = null;
+    if(options.length) {
+      const sgBox = document.createElement('div');
+      sgBox.className = '__oat_pop_subgroup';
+
+      const sgLab = document.createElement('span');
+      sgLab.textContent = 'пг';
+
+      const sgSelect = document.createElement('select');
+      sgSelect.className = '__oat_badge_sg_select';
+      sgSelect.setAttribute('aria-label', 'Подгруппа для подсчёта посещаемости');
+      sgSelect.title = 'Считать посещаемость по выбранной подгруппе' +
+        (options.length > 1
+          ? `. Занятия без подгруппы (на всю группу) относятся к ${formatSubgroupLabel(options[0])}`
+          : '');
+
+      const allOpt = document.createElement('option');
+      allOpt.value = '';
+      allOpt.textContent = 'Все';
+      sgSelect.appendChild(allOpt);
+      for(const sg of options) {
+        const opt = document.createElement('option');
+        opt.value = sg;
+        opt.textContent = formatSubgroupLabel(sg);
+        sgSelect.appendChild(opt);
+      }
+      sgSelect.value = activeSubgroup;
+      sgSelect.addEventListener('change', () => {
+        subgroupFilter = sgSelect.value;
+        refreshPopover();
+      });
+
+      sgBox.append(sgLab, sgSelect);
+      subgroupControl = sgBox;
+    }
+
     const row = document.createElement('div');
     row.className = '__oat_pop_row';
+
+    const left = document.createElement('div');
+    left.className = '__oat_pop_left';
 
     const nEl = document.createElement('div');
     nEl.className = '__oat_pop_n';
     nEl.textContent = `Кол-во Н: ${N}`;
+    left.appendChild(nEl);
+    if(subgroupControl) left.appendChild(subgroupControl);
 
     const needEl = document.createElement('div');
     needEl.className = '__oat_pop_need';
     needEl.textContent = `Нужно исправить Н: ${needFix}`;
     if(needFix <= 0) needEl.style.display = 'none';
 
-    row.append(nEl, needEl);
+    row.append(left, needEl);
     root.appendChild(row);
 
     const bar = document.createElement('div');
@@ -370,8 +490,8 @@
     threshRow.append(lab, range, num, pctSign);
     root.appendChild(threshRow);
 
-    // Проценты по типам с подсчётом
-    const entries = Object.entries(data.typeStats || {});
+    // Проценты по типам с подсчётом (с учётом выбранной подгруппы)
+    const entries = Object.entries(stats.typeStats || {});
     if(entries.length) {
       const list = document.createElement('div');
       list.className = '__oat_pop_types';
@@ -423,8 +543,9 @@
   function updateThresholdUI() {
     if(!popoverEl || !activeData || activeData.isExpelled) return;
 
-    const T = activeData.totalCounted || 0;
-    const N = activeData.nCount || 0;
+    const stats = getActiveSubgroupStats(activeData);
+    const T = stats.totalCounted || 0;
+    const N = stats.nCount || 0;
     const p = getMinAttendancePercent();
     const allowedN = Math.floor(T * (100 - p) / 100);
     const needFix = Math.max(0, N - allowedN);
@@ -507,12 +628,6 @@
       popoverEl = document.createElement('div');
       popoverEl.className = '__oat_badge_pop';
 
-      popoverEl.addEventListener('mouseenter', () => {
-        clearTimeout(closeTimer);
-      });
-      popoverEl.addEventListener('mouseleave', () => {
-        scheduleClose();
-      });
       popoverEl.addEventListener('click', (e) => e.stopPropagation());
 
       document.body.appendChild(popoverEl);
@@ -525,22 +640,20 @@
     positionPopover(badge);
   }
 
+  function refreshPopover() {
+    if(!popoverEl || !activeBadge || !activeData) return;
+    popoverEl.innerHTML = '';
+    popoverEl.appendChild(buildPopoverContent(activeData));
+    positionPopover(activeBadge);
+  }
+
   function hidePopover() {
-    clearTimeout(openTimer);
-    clearTimeout(closeTimer);
     if(popoverEl) {
       popoverEl.remove();
       popoverEl = null;
     }
     activeBadge = null;
     activeData = null;
-  }
-
-  function scheduleClose() {
-    clearTimeout(closeTimer);
-    closeTimer = setTimeout(() => {
-      hidePopover();
-    }, 150);
   }
 
   // ---------- Рендер ----------
@@ -555,6 +668,25 @@
 
     const thead = journalTable.querySelector('thead');
     const types = thead ? OAT.journal.getColumnTypes(thead) : [];
+    const cols = (thead && OAT.journal.getColumnDatesAndIds)
+      ? OAT.journal.getColumnDatesAndIds(thead)
+      : [];
+    const colSubgroups = cols.map((c) => c.subgroup || '');
+
+    // Подгруппы для фильтра в поповере и привязка колонок к ним
+    const subgroupOptions = getSubgroupOptions();
+    const firstSubgroupNorm = normSubgroupValue(subgroupOptions[0] || '');
+    const colBucketKeys = colSubgroups.map((rawSg) => {
+      const keys = [''];
+      const sgNorm = normSubgroupValue(rawSg);
+      for(const opt of subgroupOptions) {
+        const optNorm = normSubgroupValue(opt);
+        if(sgNorm ? sgNorm === optNorm : (firstSubgroupNorm && optNorm === firstSubgroupNorm)) {
+          keys.push(opt);
+        }
+      }
+      return keys;
+    });
 
     const totalCounted = counted.filter(Boolean).length;
     if(totalCounted === 0) {
@@ -613,31 +745,52 @@
         `td[data-test-id^="mark_person_${studentId}_work_"]`
       );
 
-      let nCount = 0;
-
-      // Статистика по типам с подсчётом: { "ОТВ": { x, y }, ... }
-      const typeStats = {};
-      for(const t of countedTypesList) typeStats[t] = {x: 0, y: 0};
+      const makeTypeStats = () => {
+        const ts = {};
+        for(const t of countedTypesList) ts[t] = {x: 0, y: 0};
+        return ts;
+      };
+      const subgroupStats = {};
+      subgroupStats[''] = { nCount: 0, totalCounted: 0, typeStats: makeTypeStats() };
+      for(const sg of subgroupOptions) {
+        subgroupStats[sg] = { nCount: 0, totalCounted: 0, typeStats: makeTypeStats() };
+      }
 
       for(let i = 0; i < markCells.length; i++) {
         const cell = markCells[i];
+        if(i >= counted.length || !counted[i]) continue;
+
+        const bucketKeys = colBucketKeys[i] || [''];
 
         // --- Н-ки ---
-        if(i < counted.length && counted[i] && isAbsentCell(cell)) {
+        if(isAbsentCell(cell)) {
           const skipCovered = !OAT.settings.countCoveredN && cellHasPositiveMark(cell);
-          if(!skipCovered) nCount++;
+          if(!skipCovered) {
+            for(const key of bucketKeys) subgroupStats[key].nCount++;
+          }
         }
 
         // --- Проценты по типам (только counted-столбцы и типы из countedSet) ---
-        if(i < counted.length && counted[i] && i < types.length) {
-          const type = types[i];
-          if(type && countedSeen.has(type)) {
-            if(!typeStats[type]) typeStats[type] = {x: 0, y: 0};
-            typeStats[type].x++;
-            if(cellHasPositiveMark(cell)) typeStats[type].y++;
+        const type = i < types.length ? types[i] : null;
+        const typeCounted = !!(type && countedSeen.has(type));
+        const hasPositive = typeCounted ? cellHasPositiveMark(cell) : false;
+
+        for(const key of bucketKeys) {
+          const st = subgroupStats[key];
+          st.totalCounted++;
+          if(typeCounted) {
+            if(!st.typeStats[type]) st.typeStats[type] = {x: 0, y: 0};
+            st.typeStats[type].x++;
+            if(hasPositive) st.typeStats[type].y++;
           }
         }
       }
+
+      const allStats = subgroupStats[''];
+      const nCount = allStats.nCount;
+
+      // Статистика по типам с подсчётом: { "ОТВ": { x, y }, ... }
+      const typeStats = allStats.typeStats;
 
       let finalCell = row.querySelector('td[data-test-id*="final"], td[data-test-id*="summary"]');
       if(!finalCell) {
@@ -669,12 +822,14 @@
         totalCounted,
         isExpelled,
         typeStats,
+        subgroupStats,
+        subgroupOptions,
       };
 
       badgesData.push({personCell, nCount, percent, isExpelled, dataObj});
     }
 
-    const key = stateKey.join('|');
+    const key = `${subgroupOptions.join(',')}|${stateKey.join('|')}`;
     if(key === lastBadgesKey) return;
     lastBadgesKey = key;
 
@@ -702,22 +857,20 @@
           'font-size:10px !important;' +
           'font-weight:600 !important;' +
           'vertical-align:middle !important;' +
-          'cursor:help !important;' +
+          'cursor:pointer !important;' +
           'font-family:system-ui,-apple-system,"Segoe UI",sans-serif !important;' +
           'line-height:1.2 !important;' +
           'box-sizing:border-box !important;' +
           'text-align:center !important;';
 
-        badge.addEventListener('click', (e) => e.stopPropagation());
-
-        badge.addEventListener('mouseenter', () => {
-          clearTimeout(closeTimer);
-          clearTimeout(openTimer);
-          openTimer = setTimeout(() => showPopover(badge), 50);
-        });
-        badge.addEventListener('mouseleave', () => {
-          clearTimeout(openTimer);
-          scheduleClose();
+        badge.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if(activeBadge === badge && popoverEl) {
+            hidePopover();
+          } else {
+            showPopover(badge);
+          }
         });
 
         const sendEl = personCell.querySelector('[data-test-id^="send_message_for_person_"]');
@@ -803,15 +956,23 @@
     observer.observe(document.documentElement, {childList: true, subtree: true});
 
     const onViewportChange = () => {
-      if(popoverEl) hidePopover();
+      if(popoverEl && activeBadge) positionPopover(activeBadge);
     };
     const onKeyDown = (e) => {
       if(e.key === 'Escape' && popoverEl) hidePopover();
+    };
+    const onDocClick = (e) => {
+      if(!popoverEl) return;
+      const target = e.target;
+      if(target && target.closest && target.closest('.__oat_absence_badge')) return;
+      if(popoverEl.contains(target)) return;
+      hidePopover();
     };
 
     window.addEventListener('scroll', onViewportChange, true);
     window.addEventListener('resize', onViewportChange);
     document.addEventListener('keydown', onKeyDown, true);
+    document.addEventListener('click', onDocClick, true);
 
     window.__oatBadgesCleanup = () => {
       observer.disconnect();
@@ -820,6 +981,7 @@
       window.removeEventListener('scroll', onViewportChange, true);
       window.removeEventListener('resize', onViewportChange);
       document.removeEventListener('keydown', onKeyDown, true);
+      document.removeEventListener('click', onDocClick, true);
       hidePopover();
       document.querySelectorAll('.__oat_absence_badge').forEach(b => b.remove());
       document.querySelectorAll('.__oat_expelled_skull').forEach(s => s.remove());
